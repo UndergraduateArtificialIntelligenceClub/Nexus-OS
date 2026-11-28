@@ -8,6 +8,8 @@ import { startOrbit, type OrbitHandle, type OrbitState, type RampStop } from './
 export const ORB_SIZE = 176
 /** Idle this long and the orb dissolves into the dot field until something wakes it. */
 const DORMANT_AFTER_MS = 24_000
+/** Under reduced motion the orb changes state with a short opacity fade, then holds still. */
+const FADE_MS = 160
 
 type LiveState = Exclude<OrbitState, 'dormant'>
 
@@ -94,6 +96,7 @@ export function OrbitArt({ status, reduced, dressing = 'quiet' }: OrbitArtProps)
   const orbRef = useRef<OrbitHandle | null>(null)
   const liveRef = useRef<LiveState>(liveState(status, dressing))
   const dressingRef = useRef<RosterDressing>(dressing)
+  const stateKeyRef = useRef<string | null>(null)
   const dormantRef = useRef(false)
   const timerRef = useRef(0)
 
@@ -149,11 +152,21 @@ export function OrbitArt({ status, reduced, dressing = 'quiet' }: OrbitArtProps)
 
   // A status or aggregate change is activity: clear the dissolve, show the state.
   useEffect(() => {
+    const key = `${status}:${dressing}`
+    const changed = stateKeyRef.current !== null && stateKeyRef.current !== key
+    stateKeyRef.current = key
     dressingRef.current = dressing
     liveRef.current = liveState(status, dressing)
     wake()
+    if (reduced && changed) {
+      // Fade the new still frame in; never fade to blank.
+      canvasRef.current?.animate([{ opacity: 0.35 }, { opacity: 1 }], {
+        duration: FADE_MS,
+        easing: 'ease-out',
+      })
+    }
     return () => window.clearTimeout(timerRef.current)
-  }, [status, dressing, wake])
+  }, [status, dressing, reduced, wake])
 
   // Pointer-down, focus or merely resting the pointer on the avatar wakes it too.
   useEffect(() => {

@@ -28,6 +28,7 @@ const RIPPLE_WIDTH = 55 // wave band width, px
 const BURST_SPEED = 340 // the error shockwave
 const BURST_AMP = 22
 const BURST_LIFE = 0.9
+const DRESSING_FADE_MS = 160 // reduced-motion state change: one short opacity fade
 const MAX_REACH = 340 // dots beyond this never feel the soul
 
 // Pointer over these doesn't push dots: they cover the field anyway.
@@ -76,6 +77,7 @@ export function DotField({ theme, reduced, soul, dressing = 'quiet' }: DotFieldP
   // Latest soul without restarting the field; the loop reads it every frame.
   const soulRef = useRef<Soul | null>(soul ?? null)
   const dressingRef = useRef<RosterDressing>(dressing)
+  const dressingKeyRef = useRef<RosterDressing>(dressing)
   const wakeRef = useRef<(() => void) | null>(null)
   const paintRef = useRef<(() => void) | null>(null)
   const dressed = (status: AgentStatus) => effectiveDressing(status, dressingRef.current)
@@ -352,10 +354,19 @@ export function DotField({ theme, reduced, soul, dressing = 'quiet' }: DotFieldP
 
   // Soul and aggregate updates flow into the loop without touching the field.
   useEffect(() => {
+    const changed = dressingKeyRef.current !== dressing
+    dressingKeyRef.current = dressing
     soulRef.current = soul ?? null
     dressingRef.current = dressing
-    if (reduced) paintRef.current?.()
-    else if (soul) wakeRef.current?.()
+    if (reduced) {
+      paintRef.current?.()
+      if (changed) {
+        canvasRef.current?.animate([{ opacity: 0.6 }, { opacity: 1 }], {
+          duration: DRESSING_FADE_MS,
+          easing: 'ease-out',
+        })
+      }
+    } else if (soul) wakeRef.current?.()
     else paintRef.current?.()
   }, [soul, dressing, reduced])
 
