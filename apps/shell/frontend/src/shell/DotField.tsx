@@ -243,14 +243,14 @@ export function DotField({ theme, reduced, soul, dressing = 'quiet' }: DotFieldP
           const state = dressed(s.status)
           if (state !== 'quiet') {
             const ring = state === 'error' ? 96 : 72
-            ctx.strokeStyle = `rgba(${accent[0]},${accent[1]},${accent[2]},${state === 'error' ? 0.34 : 0.2})`
-            ctx.lineWidth = state === 'error' ? 2.5 : 1.5
+            ctx.strokeStyle = `rgba(${accent[0]},${accent[1]},${accent[2]},${state === 'error' ? 0.55 : 0.2})`
+            ctx.lineWidth = state === 'error' ? 3 : 1.5
             ctx.beginPath()
             ctx.arc(s.x, s.y, ring, 0, Math.PI * 2)
             ctx.stroke()
             if (state === 'error') {
-              ctx.strokeStyle = `rgba(${accent[0]},${accent[1]},${accent[2]},0.16)`
-              ctx.lineWidth = 1
+              ctx.strokeStyle = `rgba(${accent[0]},${accent[1]},${accent[2]},0.3)`
+              ctx.lineWidth = 1.5
               ctx.beginPath()
               ctx.arc(s.x, s.y, ring * 1.4, 0, Math.PI * 2)
               ctx.stroke()
