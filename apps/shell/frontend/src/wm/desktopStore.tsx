@@ -155,6 +155,8 @@ export function createDesktopStore(initial: DesktopState) {
     if (live().length === 0) return 'nothing to close.'
     set({
       ...state,
+      searchReader: undefined,
+      searchResults: undefined,
       instances: state.instances
         .filter((i) => i.mode !== 'minimized' || i.exiting)
         .map((i) => ({ ...i, exiting: true })),
@@ -168,8 +170,8 @@ export function createDesktopStore(initial: DesktopState) {
     const removed = state.instances.find(it => it.id === id)
     set({
       ...state,
-      ...(removed?.appId === 'browser' ? { searchReader: undefined } : {}),
-      ...(removed?.appId === 'search-results' ? { searchResults: undefined } : {}),
+      ...(removed?.appId === 'browser' && !find('browser') ? { searchReader: undefined } : {}),
+      ...(removed?.appId === 'search-results' && !find('search-results') ? { searchResults: undefined } : {}),
       instances: state.instances.filter((i) => i.id !== id),
       focusedId: state.focusedId === id ? null : state.focusedId,
     })
@@ -313,6 +315,13 @@ export function createDesktopStore(initial: DesktopState) {
   }
 
   return {
+    presentSearch(data: ResultSet) {
+      const message = open('search-results')
+      const it = find('search-results')
+      if (!it || it.mode === 'minimized') return message
+      if (it.mode !== 'fullscreen') exitFullscreen()
+      set({ ...state, searchResults: data, searchReader: undefined })
+    },
     openSearchReader(hit: SearchResult) {
       const message = fullscreen('browser')
       if (find('browser')?.mode !== 'fullscreen') return message
