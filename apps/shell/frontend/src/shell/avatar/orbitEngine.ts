@@ -227,6 +227,9 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
     prev = new Float32Array(cols * rows)
     // A resize during dormancy must redraw the ember — no rAF is running then.
     if (dormant && pres > 0.999) drawEmber()
+    // Static mode paints one frame only. The first layout can be zero-sized, so
+    // every real layout needs to request that frame again or the orb stays blank.
+    if (reducedMotion && !dormant) wake()
   }
 
   /** Draws the dormant pilot light (once; CSS breathes its opacity). */
