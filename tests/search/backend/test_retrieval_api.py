@@ -42,7 +42,7 @@ def test_health_docs_and_discovery(client):
     result = client.get("/api/v1/web/tools", headers=HEADERS)
     assert result.status_code == 200
     assert result.json()["mode"] == "live"
-    assert not result.json()["google_live_enabled"]
+    assert result.json()["google_live_enabled"]
     assert len(result.json()["tools"]) == 2
     assert TOKEN not in result.text
 
@@ -82,14 +82,18 @@ def test_malformed_json_and_large_body(client):
     assert result.json()["error"]["code"] == "content_too_large"
 
 
-def test_live_search_disabled_and_private_fetch_rejected(client):
-    search = client.post("/api/v1/web/search", json={"query": "news"}, headers=HEADERS)
-    assert search.status_code == 403
-    assert search.json()["error"]["code"] == "search_blocked"
-    page = client.post("/api/v1/web/browse", json={"url": "http://127.0.0.1/"}, headers=HEADERS)
-    assert page.status_code == 403
-    assert page.json()["error"]["code"] == "unsafe_url"
-    assert not app.state.retrieval_browser.running
+def test_explicitly_disabled_google_and_private_fetch_rejected(monkeypatch):
+    monkeypatch.setenv("NEXUS_API_TOKEN", TOKEN)
+    monkeypatch.setenv("NEXUS_SEARCH_PROVIDER", "google")
+    monkeypatch.setenv("NEXUS_GOOGLE_SEARCH_ENABLED", "0")
+    with TestClient(app) as client:
+        search = client.post("/api/v1/web/search", json={"query": "news"}, headers=HEADERS)
+        assert search.status_code == 403
+        assert search.json()["error"]["code"] == "search_blocked"
+        page = client.post("/api/v1/web/browse", json={"url": "http://127.0.0.1/"}, headers=HEADERS)
+        assert page.status_code == 403
+        assert page.json()["error"]["code"] == "unsafe_url"
+        assert not app.state.retrieval_browser.running
 
 
 def test_domain_timeout_maps_to_gateway_timeout(client, monkeypatch):
@@ -138,7 +142,10 @@ def test_merged_core_and_retrieval_routes_keep_separate_contracts(client):
     assert len(paths) == len(set(paths)), "Duplicate route would shadow another team's API"
     core = client.get("/api/v1/tools")
     assert core.status_code == 200
-    assert "system_diagnostics" in {tool["tool_id"] for tool in core.json()["tools"]}
+    assert {"system_diagnostics", "search_web", "fetch_page"} <= {
+        tool["tool_id"] for tool in core.json()["tools"]
+    }
+    assert main.runtime.engine.adapter_context.web is app.state.retrieval_tools
     assert "mode" not in core.json()
     invalid_run = client.post("/api/v1/agent/runs", json={})
     assert invalid_run.status_code == 400

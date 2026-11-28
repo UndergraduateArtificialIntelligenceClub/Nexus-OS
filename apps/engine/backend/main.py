@@ -25,12 +25,12 @@ from pydantic import ValidationError
 from fastapi.exceptions import RequestValidationError
 from agent.tools import RetrievalToolRegistry
 from search.browser import BrowserRuntime
-from search.config import create_service
+from search.config import create_service, google_search_enabled
 from search.api import router as retrieval_router, domain_error, validation_error, RetrievalRequestMiddleware
 from search.errors import RetrievalError
 
 from agent.core import CoreEngine, CoreRequestResult
-from api import ApiRuntime, create_v1_router, install_error_handlers
+from api import ApiRuntime, create_v1_router, install_error_handlers, install_local_cors
 from schemas.contracts import RequestEnvelope
 
 @asynccontextmanager
@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
     async with BrowserRuntime() as browser:
         app.state.retrieval_browser = browser
         app.state.retrieval_mode = os.getenv("NEXUS_RETRIEVAL_MODE", "live")
-        app.state.google_live_enabled = app.state.retrieval_mode == "live" and os.getenv("NEXUS_GOOGLE_SEARCH_ENABLED") == "1"
+        app.state.google_live_enabled = app.state.retrieval_mode == "live" and google_search_enabled()
         app.state.retrieval_api_token = os.getenv("NEXUS_API_TOKEN", "")
         service = create_service(browser, mode=app.state.retrieval_mode, google_enabled=app.state.google_live_enabled)
         app.state.retrieval_registry = RetrievalToolRegistry(service)
@@ -60,6 +60,8 @@ def _runtime() -> ApiRuntime:
     global runtime
     if runtime is None:
         runtime = ApiRuntime.build()
+    if hasattr(app.state, "retrieval_tools"):
+        runtime.engine.adapter_context.web = app.state.retrieval_tools
     return runtime
 
 
@@ -82,6 +84,8 @@ app.include_router(retrieval_router)
 app.add_middleware(RetrievalRequestMiddleware)
 app.add_exception_handler(RetrievalError, domain_error)
 app.add_exception_handler(RequestValidationError, combined_validation_error)
+# Added last so it is the outermost middleware and answers preflights first.
+install_local_cors(app)
 
 
 async def shutdown_engine() -> None:

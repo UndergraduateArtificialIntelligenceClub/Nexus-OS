@@ -3,13 +3,19 @@
 NEXUS now has two Python retrieval tools and a versioned HTTP API. `search_web`
 finds source links through a browser adapter; `fetch_page` reads a public page,
 using headless Chromium when HTML extraction requires JavaScript rendering.
-The AI-Core and shell are present from main; connecting retrieval to the policy
-gateway and desktop UI remains a separate workstream.
+AI-Core Discovery can propose either tool through the execution gateway. For
+example, submit “Search the web for desktop retrieval” or “Fetch page
+https://example.org/article” as an agent request. Discovery returns excerpts
+and source URLs. Each network request requires approval by default. Set
+`NEXUS_AUTO_APPROVE_NETWORK_TOOLS=1` before startup to allow automatic
+approval of scoped web reads. The provider and retrieval mode still apply.
 
 The fastest complete demonstration uses **synthetic fixtures with real Chromium**.
-Live page retrieval works separately. Live Google search is disabled by default
-and a live test encountered Google's access challenge. Successful live search has
-not been verified; the fixture demo does not establish live provider availability.
+Live web search uses DuckDuckGo first. When DuckDuckGo is blocked, rate-limited,
+times out, or cannot return a usable response, the engine tries Google once.
+A successful fallback includes a warning naming both providers. A valid empty
+result ends the search. Set `NEXUS_GOOGLE_SEARCH_ENABLED=0` for DuckDuckGo only.
+Fixture mode stays offline.
 
 ## Start the interactive API
 
@@ -90,7 +96,7 @@ Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/api/v1/web/search `
 Stop the server, set `NEXUS_RETRIEVAL_MODE=live`, and start it again. Call
 `POST /api/v1/web/browse` with `{"url":"https://www.python.org/about/"}`. This performs
 real network retrieval; source content and timing can change. There should be no
-`fixture_data` warning. Search still returns `403 search_blocked` unless separately enabled.
+`fixture_data` warning.
 
 Alternatively, from the repository root with the virtual environment active:
 
@@ -116,8 +122,9 @@ Chromium but no AI model, account login, or search API key.
 | Authenticated retrieval API and Swagger | Implemented |
 | Public-only HTTP page retrieval and text extraction | Implemented; public-page smoke checks performed |
 | Managed Chromium and filtered JavaScript rendering | Implemented; local integration tests and a public-page rendering check performed |
+| DuckDuckGo web search | Default live provider, with Google as backup |
 | Google result parser and adapter | Fixture-tested; live attempt blocked by Google access challenge |
-| Agent reasoning, confirmation, run streaming, chat UI | AI-Core and shell implementation merged from main; retrieval gateway integration pending |
+| Agent reasoning, confirmation, run streaming, chat UI | AI-Core and shell implementation merged from main; Discovery web requests use the execution gateway |
 | Native backend package | macOS ARM64 package smoke-tested |
 | Windows CI/package and Tauri MSI | Workflow prepared; Windows execution and Tauri integration remain pending |
 

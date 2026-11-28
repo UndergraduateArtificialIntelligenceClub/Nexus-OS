@@ -48,6 +48,7 @@ class PolicyTargetRule:
 
 # Starter target families; extend deliberately (doc 06 stop-and-ask).
 TARGET_RULES: tuple[PolicyTargetRule, ...] = (
+    PolicyTargetRule(rule_id="public_web", prefixes=("web:search", "http://", "https://")),
     PolicyTargetRule(rule_id="app_registry", prefixes=("app:",)),
     PolicyTargetRule(rule_id="approved_workspace", prefixes=("workspace:", "artifact:", "file:")),
     PolicyTargetRule(rule_id="local_engine", prefixes=("engine:",)),
@@ -64,6 +65,12 @@ class PolicyDecision:
 
 class ApprovalStore(Protocol):
     def create(self, approval: ApprovalRequest, session_id: str) -> None: ...
+
+
+class ToolOverrides(Protocol):
+    """User per-tool overrides (``ToolOverrideRepository``, issue #30)."""
+
+    def require_approval(self, tool_id: str) -> bool: ...
 
 
 def canonical_json(value: Any) -> str:
@@ -111,10 +118,12 @@ class Policy:
         registry: Any,
         settings: Any,
         approval_service: Optional["ApprovalService"] = None,
+        overrides: Optional[ToolOverrides] = None,
     ) -> None:
         self._registry = registry
         self._settings = settings
         self._approval_service = approval_service
+        self._overrides = overrides
         self.target_rules = TARGET_RULES
 
     # -- target rules ------------------------------------------------------
@@ -154,6 +163,10 @@ class Policy:
         claimed = RISK_SEVERITY[proposal.risk]
         if claimed < registered:
             return "POLICY_DENIED"
+        if entry.capability_group == "network.web":
+            target = proposal.args.get("url") if proposal.tool_id == "fetch_page" else "web:search"
+            if proposal.target_refs != [target]:
+                return "TARGET_NOT_FOUND"
         if not self.targets_allowed(proposal.tool_id, proposal.target_refs):
             return "TARGET_NOT_FOUND"
         if packet is not None:
@@ -185,6 +198,88 @@ class Policy:
             else proposal_risk
         )
 
+    def requires_network_approval(self, entry: Any) -> bool:
+        return entry.capability_group == "network.web" and not self._settings.auto_approve_network_tools
+
+    def user_requires_approval(self, entry: Any) -> bool:
+        """The user turned on "require approval" for this tool (issue #30)."""
+        return self._overrides is not None and self._overrides.require_approval(entry.tool_id)
+
+    def requires_approval(self, entry: Any) -> bool:
+        """Approval is required regardless of risk class: network tools (unless
+        settings allow them) and tools the user tightened. The gateway uses the
+        same check, so an override cannot be bypassed on the read-only path."""
+        return self.requires_network_approval(entry) or self.user_requires_approval(entry)
+
+    def static_outcome(self, entry: Any, include_overrides: bool = True) -> DecisionOutcome:
+        """Proposal-free preview of ``evaluate`` for one registry entry, using
+        its registered risk and side effect (the Tools manager's policy column).
+        Must follow the same rule order as ``evaluate``."""
+        if entry.availability != "enabled":
+            return DecisionOutcome.denied
+        if self.requires_network_approval(entry) or (
+            include_overrides and self.user_requires_approval(entry)
+        ):
+            return DecisionOutcome.approval_required
+        if entry.risk == RiskClass.read_only and not entry.side_effect:
+            return DecisionOutcome.auto_approve
+        if entry.risk in (RiskClass.sensitive, RiskClass.destructive):
+            return DecisionOutcome.approval_required
+        if (entry.risk == RiskClass.reversible_write
+                and self._settings.auto_approve_reversible_write and not entry.side_effect):
+            return DecisionOutcome.auto_approve
+        return DecisionOutcome.approval_required
+
+    def base_requires_approval(self, entry: Any) -> bool:
+        """Approval is required even without a user override: the override
+        cannot change this tool (tighten-only, so its toggle is locked on)."""
+        return self.static_outcome(entry, include_overrides=False) != DecisionOutcome.auto_approve
+
+    def proposal_requires_approval(self, proposal: ToolProposal) -> bool:
+        """Pure risk check for a stored proposal (never creates an approval).
+
+        ``evaluate`` answers the same question for live proposals and then
+        persists the C5 object. The roster verb gate (#57) uses this form to
+        decide whether stopping running work needs the human's word too.
+        """
+        try:
+            entry = self._registry.get(proposal.tool_id)
+        except KeyError:
+            return False
+        if self.requires_approval(entry):
+            return True
+        risk = self.effective_risk(entry.risk, proposal.risk)
+        side_effect = entry.side_effect or proposal.side_effect
+        if risk == RiskClass.read_only and not side_effect:
+            return False
+        if side_effect or risk in (RiskClass.sensitive, RiskClass.destructive):
+            return True
+        if risk == RiskClass.reversible_write:
+            return not (self._settings.auto_approve_reversible_write and not side_effect)
+        return False
+
+    def decide_verb(self, verb: str, *, mutating_task: bool = False) -> PolicyDecision:
+        """Gate every roster verb (#57) against the same risk rules as the
+        work it touches. A control that cannot apply new mutations is
+        auto-approved; stopping a mutating task needs the approval that the
+        task itself needed, through the run's ``run.interrupt`` path."""
+        if not mutating_task:
+            return PolicyDecision(
+                outcome=DecisionOutcome.auto_approve,
+                reason="the verb does not change approved mutating work",
+            )
+        if verb == "cancel":
+            return PolicyDecision(
+                outcome=DecisionOutcome.approval_required,
+                reason="stopping mutating work requires the same approval as the work itself",
+            )
+        # retry / run_now re-run the exact packet: that pass's own C5 approval
+        # is re-evaluated and fingerprint-bound, so no second prompt is needed.
+        return PolicyDecision(
+            outcome=DecisionOutcome.auto_approve,
+            reason="the task's own approval path is re-evaluated",
+        )
+
     def evaluate(
         self,
         proposal: ToolProposal,
@@ -200,6 +295,16 @@ class Policy:
         risk = self.effective_risk(entry.risk, proposal.risk)
         # Side-effect claims escalate; they are never dialed back down.
         side_effect = entry.side_effect or proposal.side_effect
+
+        if self.requires_approval(entry):
+            if self._existing_approval(proposal.proposal_fingerprint, session_id) is None:
+                return PolicyDecision(
+                    outcome=DecisionOutcome.approval_required,
+                    reason="network access requires approval"
+                    if self.requires_network_approval(entry)
+                    else "approval required by user policy",
+                    approval=self._create_approval(proposal, session_id),
+                )
 
         if risk == RiskClass.read_only and not side_effect:
             return PolicyDecision(
@@ -255,14 +360,14 @@ class Policy:
     ) -> ApprovalRequest:
         """Build the C5 object; persist it only when a store is wired (the
         decision itself always carries the approval so callers can show it)."""
+        targets = ", ".join(proposal.target_refs) or "no targets"
+        if proposal.tool_id == "search_web":
+            targets += f" for query {proposal.args['query']!r}"
         approval = ApprovalRequest(
             approval_id=str(secrets.token_hex(16)),
             proposal_id=proposal.proposal_id,
             proposal_fingerprint=proposal.proposal_fingerprint,
-            summary=(
-                f"Allow {proposal.tool_id} ({proposal.risk.value}) targeting "
-                f"{', '.join(proposal.target_refs) or 'no targets'}"
-            ),
+            summary=f"Allow {proposal.tool_id} ({proposal.risk.value}) targeting {targets}",
             status=ApprovalStatus.pending,
             created_at=utc_now_iso(),
             expires_at=(
@@ -365,6 +470,7 @@ __all__ = [
     "PolicyDecision",
     "PolicyTargetRule",
     "TARGET_RULES",
+    "ToolOverrides",
     "ApprovalService",
     "canonical_json",
     "proposal_fingerprint",

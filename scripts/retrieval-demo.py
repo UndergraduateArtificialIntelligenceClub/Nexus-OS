@@ -18,7 +18,7 @@ async def run(args):
     if args.fixtures:
         print("OFFLINE FIXTURE DEMO — synthetic search results and saved article content.", flush=True)
     async with BrowserRuntime() as browser:
-        service = create_service(browser, mode="fixtures" if args.fixtures else "live", google_enabled=args.live_google)
+        service = create_service(browser, mode="fixtures" if args.fixtures else "live", provider="google" if args.live_google else None)
         tools = RetrievalTools(service)
         results = await tools.search_web(args.query, args.limit)
         if isinstance(results, SearchErrorResponse):
@@ -48,5 +48,5 @@ if __name__ == "__main__":
     parser.add_argument("--select", type=int, help="Result number; omit to select interactively")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fixtures", action="store_true", help="Use synthetic fixtures with real headless Chromium, offline")
-    mode.add_argument("--live-google", action="store_true", help="Enable live Google access only when applicable access permission exists")
+    mode.add_argument("--live-google", action="store_true", help="Use the Google provider directly")
     raise SystemExit(asyncio.run(run(parser.parse_args())))

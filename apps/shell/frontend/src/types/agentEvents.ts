@@ -7,13 +7,66 @@ export type AgentStateName = 'idle' | 'listening' | 'thinking' | 'acting' | 'wai
 export type RunSource = 'voice' | 'text' | 'ui'
 
 /** API-level run status. */
-export type RunStatus = 'received' | 'running' | 'awaiting_input' | 'completed' | 'failed' | 'cancelled'
+export type RunStatus = 'received' | 'running' | 'awaiting_input' | 'paused' | 'completed' | 'failed' | 'cancelled'
 
 export type InterruptKind = 'confirm' | 'clarify'
 
 export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'skipped'
 
 export type RunOutcome = 'ok' | 'failed' | 'cancelled'
+
+/** Roster status of one engine agent (not the avatar - see AgentStateName). */
+export type AgentStatus = 'idle' | 'running' | 'waiting' | 'paused' | 'done' | 'error'
+
+/** Per-agent command verbs (#57): the engine's per-agent control surface. `open` is not a command - it routes the row into `InterruptPanel` (#58). */
+export type AgentCommandVerb = 'pause' | 'resume' | 'cancel' | 'retry' | 'run_now'
+
+/** One engine agent: `supervisor` per run, or one worker per task.
+ *  Contract: docs/agents-manager/agent-identity.md. */
+export interface AgentIdentity {
+  /** `supervisor:<run_id>` or the task id. Stable for the agent's lifetime. */
+  agent_id: string
+  /** supervisor | discovery | knowledge | desktop | recipe */
+  role: string
+  label: string
+  status: AgentStatus
+  /** When the current status began (ISO 8601). */
+  since: string
+  owner_run_id: string
+  /** Short text: what it is doing now, or how it ended. */
+  last_activity: string
+  updated_at: string
+}
+
+/** What a tool can touch (Tools manager, issue #30). */
+export type ToolScope = 'read' | 'mutate' | 'network'
+/** How policy gates a tool right now (engine `DecisionOutcome`). */
+export type ToolPolicy = 'auto_approve' | 'approval_required' | 'denied'
+export type ToolRisk = 'read_only' | 'reversible_write' | 'sensitive' | 'destructive'
+
+/** One registered agent tool. Mirrors `tool_view` in
+ *  apps/engine/backend/api/tools.py; change both together. */
+export interface EngineTool {
+  tool_id: string
+  version: string
+  capability_group: string
+  description: string
+  risk: ToolRisk
+  side_effect: boolean
+  native: boolean
+  /** `enabled` unless the registry switched the tool off. */
+  availability: string
+  /** Pydantic JSON Schema of the tool's arguments. */
+  input_schema?: unknown
+  scope: ToolScope
+  policy: ToolPolicy
+  /** The user turned on "require approval" (tighten-only override). */
+  require_approval: boolean
+  /** Policy already requires approval (or denies): the toggle cannot change it. */
+  policy_locked: boolean
+  /** Last gateway execution start (ISO 8601), or null if never run. */
+  last_used_at: string | null
+}
 
 export type UiAction =
   | 'open_app'
@@ -84,6 +137,8 @@ export type WidgetPayload =
   | { kind: 'article'; title: string; blocks: ArticleBlock[]; evidenceRefs: string[] }
   | {
       kind: 'search'
+      cursor?: string | null
+      notice?: string
       query: string
       results: Array<{ title: string; url: string; snippet: string; source: string }>
     }
@@ -98,6 +153,8 @@ export type RunInterruptEvent = WsEnvelope<'run.interrupt', Interrupt>
 export type RunResponseEvent = WsEnvelope<'run.response', RunResponse>
 export type RunCompletedEvent = WsEnvelope<'run.completed', { status: RunOutcome }>
 export type RunErrorEvent = WsEnvelope<'run.error', { error: ApiError }>
+/** Full identity on every change; upsert by agent_id. */
+export type AgentUpdatedEvent = WsEnvelope<'agent.updated', AgentIdentity>
 
 export type ServerEvent =
   | AgentStateEvent
@@ -107,6 +164,7 @@ export type ServerEvent =
   | RunResponseEvent
   | RunCompletedEvent
   | RunErrorEvent
+  | AgentUpdatedEvent
 
 // --- client -> server -------------------------------------------------------
 

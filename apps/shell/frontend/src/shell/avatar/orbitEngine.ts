@@ -155,7 +155,9 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
   const fs = opts.fontSize ?? 9
   const speed = opts.speed ?? 1
   const follow = opts.gaze ?? true
-  const slow = (opts.reduced ?? window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) ? 0.4 : 1
+  const reducedMotion = opts.reduced ?? window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  // Reduced motion is a still frame, not a slow loop: time does not advance.
+  const slow = reducedMotion ? 0 : 1
   const accentRamp = opts.accent ?? ACCENT
   const inkRamp = opts.ink ?? INK
 
@@ -225,6 +227,9 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
     prev = new Float32Array(cols * rows)
     // A resize during dormancy must redraw the ember — no rAF is running then.
     if (dormant && pres > 0.999) drawEmber()
+    // Static mode paints one frame only. The first layout can be zero-sized, so
+    // every real layout needs to request that frame again or the orb stays blank.
+    if (reducedMotion && !dormant) wake()
   }
 
   /** Draws the dormant pilot light (once; CSS breathes its opacity). */
@@ -258,8 +263,13 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
     raf = 0
     const dt = Math.min(0.05, (now - (last || now)) / 1e3)
     last = now
-    const k0 = 1 - Math.exp(-dt * 2.6)
-    for (const key in cur) cur[key as keyof Preset] += (tgt[key as keyof Preset] - cur[key as keyof Preset]) * k0
+    if (reducedMotion) {
+      // Jump straight to the target preset: the fade happens on the canvas, not in the shape.
+      for (const key in cur) cur[key as keyof Preset] = tgt[key as keyof Preset]
+    } else {
+      const k0 = 1 - Math.exp(-dt * 2.6)
+      for (const key in cur) cur[key as keyof Preset] += (tgt[key as keyof Preset] - cur[key as keyof Preset]) * k0
+    }
     const base = dt * speed * slow
     T += base * cur.flow
     Tr += base * cur.spin
@@ -274,7 +284,8 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
     gz.x += (gz.tx - gz.x) * 0.04
     gz.y += (gz.ty - gz.y) * 0.04
     const synth = (0.5 + 0.5 * Math.sin(t * 8.3 + 2 * Math.sin(t * 2.1))) * (0.5 + 0.5 * Math.sin(t * 2.9 + 1))
-    lvl += ((now - extAt < 300 ? extLevel : synth) - lvl) * 0.35
+    if (reducedMotion) lvl = now - extAt < 300 ? extLevel : synth
+    else lvl += ((now - extAt < 300 ? extLevel : synth) - lvl) * 0.35
     const L = lvl * cur.spk
     const ex = Math.max(Math.pow(0.5 + 0.5 * Math.sin(t * 0.43 + 1.7 * Math.sin(t * 0.17)), 4) * cur.exK, ign, L * 0.8)
     const ringR = 1.4 * (((ringPh % 1) + 1) % 1)
@@ -318,7 +329,9 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
       return
     }
     blank = false
-    raf = requestAnimationFrame(frame)
+    // Reduced motion paints one still frame per change; only the dissolve/wake
+    // ramp needs extra frames, and it settles quickly.
+    if (!reducedMotion || (goal ? pres < 0.999 : pres > 0.001)) raf = requestAnimationFrame(frame)
     ctx.clearRect(0, 0, W, H)
     const cx = W / 2
     const cy = H / 2
@@ -453,7 +466,7 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
   layout()
   const ro = new ResizeObserver(layout)
   ro.observe(canvas)
-  if (follow) window.addEventListener('pointermove', onMove, { passive: true })
+  if (follow && !reducedMotion) window.addEventListener('pointermove', onMove, { passive: true })
   wake()
 
   return {
@@ -463,12 +476,13 @@ export function startOrbit(canvas: HTMLCanvasElement, opts: OrbitOptions = {}): 
       } else {
         dormant = false
         tgt = PRESETS[st]
-        wake()
       }
+      wake()
     },
     setLevel(v) {
       extLevel = clamp(v)
       extAt = performance.now()
+      wake()
     },
     dispose() {
       disposed = true

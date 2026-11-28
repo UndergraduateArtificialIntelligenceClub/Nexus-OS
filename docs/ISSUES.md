@@ -6,6 +6,7 @@ contains, how labeling works, and how you should pick work if you own a module.
 The **source of truth is GitHub Issues**. This doc is a snapshot index — tick the checkboxes in
 each issue's acceptance criteria there, and update the Status column here when an issue closes.
 
+- Project board (kanban, grouped by Priority): [Nexus OS Roadmap #10](https://github.com/orgs/UndergraduateArtificialIntelligenceClub/projects/10)
 - Milestone 1 — MVP gaps: [#4](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/milestone/4)
 - Milestone 2 — Integration, Gestures, Vision, Agents Manager: [#5](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/milestone/5)
 - Milestone 3 — Android, Apps, Integration: [#6](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/milestone/6)
@@ -30,6 +31,7 @@ repo's existing scheme.
 | `feat:gestures`       | Gestures       | Hand tracking, gesture classifier, gesture-to-action mapping                                                           |
 | `feat:vision`         | Vision         | Screen understanding, vision-guided actions, camera vision apps                                                        |
 | `feat:agents-manager` | Agents Manager | Agent identity contract, duty roster, roster verbs, duties, permissions                                                |
+| `feat:memory`         | Memory         | Canonical scoped store, retrieval, Memory Liaison subagent, Memory widget, identity/profile                            |
 | `feat:search`         | Web Search     | Search providers, headless browser, search UI (pre-existing label)                                                     |
 | `feat:integration`         | Integration     | intigrate everything                                                     |
 
@@ -69,7 +71,8 @@ Derived from the original MVP plan ownership, extended for the new modules:
 | `feat:automations`    | jiawen, raghav , Avneet (for extra feature intigration)           |
 | `feat:gestures`       | (assign in meeting — works closely with vision)                 |
 | `feat:vision`         | (assign in meeting — works closely with automations + gestures) |
-| `feat:agents-manager` | cohen , (one more person needed )                                |
+| `feat:agents-manager` | cohen , (one more person needed )                                |
+| `feat:memory`         | (assign in meeting — works with AI-Core and agents-manager)      |
 | `feat:integration`    | Ragahv (and who ever gets free)                                                                   |
 
 ---
@@ -77,6 +80,7 @@ Derived from the original MVP plan ownership, extended for the new modules:
 ## 3. Milestone 1 — MVP gaps (issues #24–#41)
 
 Goal: close every incomplete checkpoint from the original MVP plan before starting M2.
+Detailed integration roadmap & audit: [Milestone 1 Integration Plan](milestone-1-integration-plan.md).
 
 ### Web search
 
@@ -100,8 +104,8 @@ Goal: close every incomplete checkpoint from the original MVP plan before starti
 
 | #                                                                                   | Issue                                                   | Pri | Status |
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------- | --- | ------ |
-| [#28](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/28) | SQLite-backed workspace persistence (persist_workspace) | p2  | ⬜     |
-| [#33](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/33) | Remove the superseded legacy window manager generation  | p2  | ⬜     |
+| [#28](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/28) | SQLite-backed workspace persistence (persist_workspace) | p2  | ✅     |
+| [#33](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/33) | Remove the superseded legacy window manager generation  | p2  | ✅     |
 
 ### Voice
 
@@ -128,7 +132,7 @@ Goal: close every incomplete checkpoint from the original MVP plan before starti
 
 ---
 
-## 4. Milestone 2 — Integration, Gestures, Vision, Agents Manager (issues #42–#64)
+## 4. Milestone 2 — Integration, Gestures, Vision, Agents Manager (issues #42–#64, #93–#101)
 
 ### Integration
 
@@ -183,6 +187,29 @@ Goal: close every incomplete checkpoint from the original MVP plan before starti
 | ----------------------------------------------------------------------------------- | ------------------------------------------------------------ | --- | ------ |
 | [#46](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/46) | Voice ergonomics: push-to-talk, echo guard, device selection | p2  | ⬜     |
 
+### Memory (M2)
+
+Goal: a canonical, scoped, auditable memory store; intent-aware retrieval; a Memory Liaison subagent
+that owns the main-agent ↔ memory link; and a Memory widget so users can browse, review, and control
+memory. Trust split: the Manager commits, the Liaison proposes, the user controls.
+
+| #                                                                                   | Issue                                                                                                  | Pri | Status |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | --- | ------ |
+| [#93](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/93) | Memory store foundation: canonical scope, audit, FTS5 projection                                       | p0  | ⬜     |
+| [#94](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/94) | Intent-aware retrieval and MemoryContext assembly                                                      | p0  | ⬜     |
+| [#95](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/95) | Memory Liaison subagent and main-agent link                                                            | p0  | ⬜     |
+| [#96](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/96) | Memory read API and events                                                                             | p0  | ⬜     |
+| [#97](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/97) | Memory widget: browse, search, health                                                                  | p0  | ⬜     |
+| [#98](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/98) | Memory write lifecycle and mutation API                                                                | p1  | ⬜     |
+| [#99](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/99) | Memory widget controls: review, edit, forget, identity                                                 | p1  | ⬜     |
+| [#100](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/100)| Session memory, identity profile, instruction files                                                    | p1  | ⬜     |
+| [#101](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/101)| Advanced memory: semantic file RAG + consolidation duties                                              | p2  | ⬜     |
+
+Design docs: `docs/memory/README.md`, `docs/memory/plan.md`, `docs/memory/contracts.md`, `docs/memory/ui.md`.
+Issue [#79](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/79) is rescoped to
+the M3 advanced remainder (graph/entity memory, semantic file RAG retention, privacy hardening) once
+#93–#100 close.
+
 ---
 
 ## 5. Milestone 3 — Android, Apps, Integration (issues #65–#82)
@@ -215,7 +242,13 @@ Goal: close every incomplete checkpoint from the original MVP plan before starti
 | ----------------------------------------------------------------------------------- | ------------------------------------- | --- | ------ |
 | [#78](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/78) | Unified undo + confirmation layers    | p1  | ⬜     |
 | [#79](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/79) | Memory and identity layer             | p1  | ⬜     |
+
 | [#80](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/80) | Learned rules -> policy feedback loop | p2  | ⬜     |
+
+**#79 rescoped:** M2 now covers the memory foundation, retrieval, Liaison link, widget, write
+lifecycle, identity/session memory, and advanced RAG via #93–#101. #79 keeps the M3 advanced
+remainder: graph/entity memory, temporal multi-hop retrieval, graph-based identity enrichment,
+and privacy hardening across every projection.
 | [#81](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/81) | Updater and packaging pipeline        | p2  | ⬜     |
 
 ### Spikes & sign-off
@@ -237,8 +270,9 @@ Goal: close every incomplete checkpoint from the original MVP plan before starti
    An issue is only pickable when its dependencies are closed (or you're doing the fixture-mode
    part explicitly allowed in some bodies, e.g. Tools manager can ship in fixture mode before
    the engine is wired).
-4. **Claim it.** Assign yourself on the issue so nobody double-books. Move it on the project
-   board (when available) to *In Progress*.
+4. **Claim it.** Assign yourself on the issue so nobody double-books, and move the item to
+   *In Progress* on the [project board](https://github.com/orgs/UndergraduateArtificialIntelligenceClub/projects/10)
+   (each item already carries a Priority of p0/p1/p2).
 5. **Work to the acceptance criteria.** The `- [ ]` checklist in the issue body IS the
    definition of done. Tick items as you complete them — the checkboxes are live on GitHub.
    Reference the issue in your PR (`Closes #NN` or `Refs #NN`).
@@ -262,6 +296,7 @@ Goal: close every incomplete checkpoint from the original MVP plan before starti
 | Gestures                  | —                     | #47, #48, #49, #50      | —                           |
 | Vision                    | —                     | #51, #52, #53           | —                           |
 | Agents manager            | #27 (optional preview) | #54, #55, #56, #57, #58 | #59, #60, #61                |
+| Memory                    | —                     | #93, #94, #95, #96, #97 | #98, #99, #100, #101         |
 | Android ecosystem         | —                     | —                      | #65, #66, #67, #68, #69, #70 |
 
 ### Critical path (demo blockers, in order)
@@ -270,6 +305,7 @@ Goal: close every incomplete checkpoint from the original MVP plan before starti
 M1: #34 (voice decision) → #41 (engine wiring) → #29 (search tools) → #42 (widget producers)
     → #25/#26 (widgets) → #35 → #37 (voice loop) → #32 (layout sign-off)
 M2: #54 → #55 → #56/#57/#58 (roster)     #47 → #48 → #49 (gestures) — independent track
+      #93 → #94 → #95 → #96 → #97 (memory) — independent track
 M3: #65 → #66 → #67 → #68 (Android)      #82 (sign-off) last
 ```
 
