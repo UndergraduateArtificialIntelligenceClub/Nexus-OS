@@ -185,19 +185,36 @@ The shell must therefore ack **every** `ui.command`, including refusals. `engine
 3. Handle that `action` in the shell's `onUiCommand` handler.
 4. Add a test next to `test_confirm_then_ui_command_round_trip`.
 
-## Wiring the shell
+## Running the connected shell
 
-`apps/shell/frontend/src/shell/agent/engineClient.ts` is a typed client (REST plus a reconnecting socket, with automatic acks). It is **not wired into the shell yet**. The suggested hookup for the Layout and WM owners:
+From the repository root, activate the backend Python environment and install the
+locked npm dependencies. Run these commands in the same terminal so both
+processes inherit the retrieval token:
 
-- Create one client per desktop session; call `connect()` on mount.
-- `onEvent`:
-  - `agent.state` sets the avatar status.
-  - `run.interrupt` shows a confirm or clarify bubble.
-  - `run.response.speech` is passed to `say()` (and to TTS); `widgets` render in the panel.
-  - `run.error` shows the error bubble.
-- `onUiCommand`: map `open_app`, `close_app`, etc. to the existing `DesktopStore` methods and return `{ok, wmState}`.
-- Call `pushWmState()` from the desktop store subscription.
-- Keep `parseCommand`/`runCommand` as the offline fallback while the engine isn't running.
+```sh
+(
+  export NEXUS_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  python apps/engine/backend/launcher.py --port 8000 &
+  engine_pid=$!
+  trap 'kill "$engine_pid" 2>/dev/null || true' EXIT
+  npm --prefix apps/shell/frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
+)
+```
+
+Open the shell at `http://127.0.0.1:5173`. **Engine online** means the session
+WebSocket is connected. Spotlight sends typed requests and final **Speak request**
+transcripts to the runs API. Speech input requires a browser with Web Speech
+recognition and microphone permission. Engine events update the avatar and
+display approval or clarification prompts. A disconnected shell supports local
+layout commands and reconnects automatically.
+
+Try **fullscreen browser**, **close browser**, **open browser**, and **tidy desktop**.
+The gateway requests approval according to policy, and the shell acknowledges
+each grid action with the resulting desktop state. Try **search for boiled eggs**
+and click a result to read it. The first agent page is delivered in
+`run.response.widgets`. Pagination and article reads share Browser's retrieval
+transport. Set `NEXUS_GOOGLE_SEARCH_ENABLED=0` to use DuckDuckGo alone, or
+`NEXUS_RETRIEVAL_MODE=fixtures` for a reproducible offline engine run.
 
 ## Not in this layer (owned by other tracks)
 
@@ -205,7 +222,7 @@ The shell must therefore ack **every** `ui.command`, including refusals. `engine
 |---|---|---|
 | `GET/PUT /api/v1/workspaces/{id}` (layout restore/save) | Window manager | Live shell uses `wm/desktopStore.tsx` + `wm/workspacePersistence.ts` (`nexus-desktop-v1` cache + SQLite `workspaces.layout`) |
 | `POST /api/v1/voice/tts` (Piper) | Voice | STT stays in the browser and sends text to `/agent/runs` |
-| `POST /api/v1/web/search`, `/web/browse` | Web search | Register them as tools too, so the agent can call them |
+| `POST /api/v1/web/search`, `/web/browse` | Web search | Shared with the registered search_web and fetch_page gateway tools |
 | `GET/POST /api/v1/files…` | Layout | |
 
 ## Known limits / open decisions
