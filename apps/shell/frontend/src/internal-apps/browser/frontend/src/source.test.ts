@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { retrievalSource } from './retrievalSource'
 import { fixtureSource } from './source'
 
 // The offline seam: fixtures must behave the way the engine will — typed
@@ -45,5 +46,30 @@ describe('fixtureSource.open', () => {
       expect(read.blocks.some((b) => b.kind === 'paragraph' && b.text.includes('fetch_article'))).toBe(true)
       expect(read.evidenceRefs).toEqual([])
     }
+  })
+})
+
+describe('retrievalSource', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('maps backend results and fixture warnings into the widget', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      query: 'eggs', results: [{ title: 'Eggs', url: 'https://example.org/', source_name: 'Example' }],
+      warnings: [{ code: 'fixture_data', message: 'Synthetic fixture data.' }],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const payload = await retrievalSource.search('eggs')
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/web/search', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ query: 'eggs' }),
+    }))
+    expect(payload.results).toEqual([{ title: 'Eggs', url: 'https://example.org/', snippet: '', source: 'Example' }])
+    expect(payload.notice).toBe('Synthetic fixture data.')
+  })
+
+  it('surfaces a blocked provider from the API', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+      error: { message: 'Search engine blocked access.' },
+    }, { status: 403 })))
+    await expect(retrievalSource.search('eggs')).rejects.toThrow('Search engine blocked access.')
   })
 })

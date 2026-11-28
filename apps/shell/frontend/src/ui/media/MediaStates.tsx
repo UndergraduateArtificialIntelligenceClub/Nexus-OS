@@ -8,7 +8,7 @@ import { Label } from '../components/Text'
 // widget shows async media, it shows these.
 
 export interface MediaStatesProps {
-  state: 'loading' | 'error' | 'empty'
+  state: 'loading' | 'error' | 'empty' | 'rate-limit'
   /** Shown on error next to the retry chip. */
   message?: string
   /** Shown for empty, defaults to "nothing here yet". */
@@ -26,14 +26,14 @@ export function MediaStates({ state, message, emptyHint, onRetry, className }: M
       </div>
     )
   }
-  if (state === 'error') {
+  if (state === 'error' || state === 'rate-limit') {
     return (
       <div className={className ?? 'nx-media-state'} role="alert">
         <Label className="nx-media-error">
           <span aria-hidden="true" className="nx-media-error-mark">
             x
           </span>
-          {message ?? "couldn't load that."}
+          {message ?? (state === 'rate-limit' ? 'Search limit reached. Try again later.' : "couldn't load that.")}
         </Label>
         {onRetry && (
           <Button variant="action" onClick={onRetry}>

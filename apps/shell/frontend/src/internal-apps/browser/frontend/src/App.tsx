@@ -1,202 +1,375 @@
-import { useCallback, useState } from 'react'
-import { ArticleReader, MediaSurface, SearchField, VideoPlayer, useDesktopCommands } from '@/ui'
-import type { AppMode, AppProps } from '@/apps/types'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { showInWidget } from '@/apps/mediaInbox'
-import type { Size } from '@/wm/layout'
+import type { AppProps } from '@/apps/types'
+import { ArticleReader, MediaSurface, SearchField, VideoPlayer, useDesktopCommands } from '@/ui'
+import { agentSearch } from './agentSearch'
+import { retrievalSource } from './retrievalSource'
 import { fixtureSource, type BrowserSource, type ReadPayload, type SearchPayload } from './source'
 import './browser.css'
 
-// The headless browser widget: renders the typed payloads the search team's
-// tools produce (search results, article blocks, images, video) through the
-// media kit. The engine isn't wired yet — the data comes from the BrowserSource
-// seam, currently the offline fixture source. Articles and video can be sent on
-// to their own widgets (reader, video) through the media inbox.
+const browserSource =
+  import.meta.env.DEV && import.meta.env.VITE_BROWSER_RETRIEVAL === '1'
+    ? retrievalSource
+    : fixtureSource
 
-type View = { kind: 'home' } | { kind: 'search'; payload: SearchPayload } | { kind: 'read'; payload: ReadPayload; url: string }
+const DEFAULT_LIMIT = 5
 
-export function BrowserApp({ size, mode }: AppProps) {
-  const wide = size === '4x2' || mode === 'fullscreen'
+type Hit = SearchPayload['results'][number]
+
+interface OpenReader {
+  id: number
+  hit: Hit
+  content?: ReadPayload
+  error?: string
+  reply?: string
+}
+
+interface SearchSession {
+  query: string
+  limit: number
+  agent: boolean
+}
+
+interface AgentOrigin {
+  pendingSearch?: { query: string }
+  consumeSearch?: () => { query: string } | undefined
+}
+
+type WorkspaceProps = AgentOrigin & {
+  source: BrowserSource
+  size?: AppProps['size']
+  mode?: AppProps['mode']
+}
+
+export function BrowserApp({ size, mode, pendingSearch, consumeSearch }: AppProps & AgentOrigin) {
+  return (
+    <BrowserWorkspace
+      source={browserSource}
+      size={size}
+      mode={mode}
+      pendingSearch={pendingSearch}
+      consumeSearch={consumeSearch}
+    />
+  )
+}
+
+export function BrowserWorkspace({
+  source,
+  size = '2x2',
+  mode = 'widget',
+  pendingSearch,
+  consumeSearch,
+}: WorkspaceProps) {
   const commands = useDesktopCommands()
-  const [view, setView] = useState<View>({ kind: 'home' })
+  const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(DEFAULT_LIMIT)
+  const [session, setSession] = useState<SearchSession | null>(null)
+  const [hits, setHits] = useState<Hit[]>([])
+  const [cursor, setCursor] = useState<string>()
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [readers, setReaders] = useState<OpenReader[]>([])
+  const sequence = useRef(0)
+  const readerId = useRef(0)
+  const resultsList = useRef<HTMLOListElement>(null)
+  const mounted = useRef(false)
 
-  const run = useCallback(async (work: () => Promise<View>) => {
-    setBusy(true)
-    setError(null)
-    try {
-      setView(await work())
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'the source failed.')
-    } finally {
-      setBusy(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
     }
   }, [])
 
-  const search = useCallback(
-    (source: BrowserSource, query: string) => run(async () => ({ kind: 'search', payload: await source.search(query) })),
-    [run],
-  )
-  const read = useCallback(
-    (source: BrowserSource, url: string) => run(async () => ({ kind: 'read', payload: await source.open(url), url })),
-    [run],
-  )
+  async function load(term: string, count: number, next?: string, agent = false) {
+    const version = ++sequence.current
+    const isCurrent = () => mounted.current && sequence.current === version
 
-  return (
-    <Browser
-      source={fixtureSource}
-      size={size}
-      mode={mode}
-      wide={wide}
-      view={view}
-      busy={busy}
-      error={error}
-      onSearch={search}
-      onRead={read}
-      onHome={() => setView({ kind: 'home' })}
-      onShowInWidget={(payload) => showInWidget(payload, commands)}
-    />
-  )
-}
+    setBusy(true)
+    setError('')
 
-interface BrowserProps {
-  source: BrowserSource
-  size: Size
-  mode: AppMode
-  wide: boolean
-  view: View
-  busy: boolean
-  error: string | null
-  onSearch: (source: BrowserSource, query: string) => void
-  onRead: (source: BrowserSource, url: string) => void
-  /** Leave the current page for the search home. */
-  onHome: () => void
-  /** Send an article or video to its own widget; answers with the desk's reply. */
-  onShowInWidget: (payload: Extract<ReadPayload, { kind: 'article' | 'video' }>) => string
-}
+    if (!next) {
+      setSession({ query: term, limit: count, agent })
+      setHits([])
+      setCursor(undefined)
+      setNotice('')
+    }
 
-export function Browser({ source, size, mode, wide, view, busy, error, onSearch, onRead, onHome, onShowInWidget }: BrowserProps) {
-  const [query, setQuery] = useState('')
-  const [crumb, setCrumb] = useState<string | null>(null)
-  // The desk's answer to "open as widget", for the page it was asked on.
-  const [reply, setReply] = useState<{ view: View; text: string } | null>(null)
-  const page = view.kind === 'read' && view.payload.kind !== 'image' ? view.payload : null
+    try {
+      const page =
+        agent && !next && source === retrievalSource
+          ? await agentSearch(term, isCurrent)
+          : await source.search(term, count, next)
 
-  const submit = () => {
-    const q = query.trim()
-    if (!q || busy) return
-    setCrumb(q)
-    onSearch(source, q)
+      if (!isCurrent()) return
+
+      const previousCount = next ? hits.length : 0
+      setHits(previous => {
+        const items = next ? [...previous] : []
+        const seen = new Set(items.map(item => item.url))
+
+        for (const hit of page.results) {
+          if (seen.has(hit.url)) continue
+          items.push(hit)
+          seen.add(hit.url)
+        }
+
+        return items
+      })
+      setCursor(page.cursor)
+      setNotice(page.notice ?? '')
+
+      if (next) {
+        requestAnimationFrame(() => {
+          if (isCurrent()) {
+            resultsList.current?.children[previousCount]?.scrollIntoView?.({ block: 'start' })
+          }
+        })
+      }
+    } catch (cause) {
+      if (isCurrent()) {
+        setError(cause instanceof Error ? cause.message : 'Search failed.')
+      }
+    } finally {
+      if (isCurrent()) setBusy(false)
+    }
   }
 
-  return (
-    <div className="w-browser" data-wide={wide || undefined}>
-      <div className="w-browser-bar">
-        <SearchField
-          label="search the web"
-          placeholder={crumb ?? 'ask the web…'}
-          value={query}
-          onChange={(e) => setQuery(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') submit()
-          }}
-          className="w-browser-field"
-        />
-        {view.kind !== 'home' && (
-          <button
-            type="button"
-            className="w-browser-back"
-            onClick={() => {
-              onHome()
-              setCrumb(null)
-            }}
-          >
-            ‹ back
-          </button>
-        )}
-        {page && !busy && (
-          <button type="button" className="w-browser-back" onClick={() => setReply({ view, text: onShowInWidget(page) })}>
-            open as widget
-          </button>
-        )}
-      </div>
+  useEffect(() => {
+    const request = pendingSearch && consumeSearch?.()
+    if (request) {
+      setQuery(request.query)
+      setLimit(DEFAULT_LIMIT)
+      void load(request.query, DEFAULT_LIMIT, undefined, true)
+    }
+  }, [pendingSearch, consumeSearch])
 
-      {busy && <p className="w-browser-note">loading…</p>}
-      {error && <p className="w-browser-note" data-error>{error}</p>}
-      {reply?.view === view && (
-        <p className="w-browser-note" role="status">
-          {reply.text}
-        </p>
-      )}
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const term = query.trim()
+    if (term) void load(term, limit)
+  }
 
-      {!busy && !error && view.kind === 'home' && (
-        <p className="w-browser-note">search, or open a result — text, images and video come from the source seam.</p>
-      )}
+  function closeResults() {
+    sequence.current++
+    setSession(null)
+    setBusy(false)
+  }
 
-      {!busy && !error && view.kind === 'search' && (
-        <Results payload={view.payload} wide={wide} compact={size === '2x1'} onRead={(url) => onRead(source, url)} />
-      )}
-
-      {!busy && !error && view.kind === 'read' && <Reader payload={view.payload} url={view.url} wide={wide} size={size} mode={mode} />}
-    </div>
-  )
-}
-
-function Results({
-  payload,
-  wide,
-  compact,
-  onRead,
-}: {
-  payload: SearchPayload
-  wide: boolean
-  compact: boolean
-  onRead: (url: string) => void
-}) {
-  const list = compact ? payload.results.slice(0, 3) : payload.results
-  return (
-    <div className="w-browser-results">
-      <p className="w-browser-note">
-        {payload.results.length} results for “{payload.query}”
-      </p>
-      <ul className="w-browser-list">
-        {list.map((r) => (
-          <li key={r.url}>
-            <button type="button" className="w-browser-hit" onClick={() => onRead(r.url)}>
-              <span className="w-browser-title">{r.title}</span>
-              <span className="w-browser-url">{r.url}</span>
-              {wide && <span className="w-browser-snippet">{r.snippet}</span>}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
-function Reader({ payload, url, wide, size, mode }: { payload: ReadPayload; url: string; wide: boolean; size: Size; mode: AppMode }) {
-  if (payload.kind === 'article') {
-    return (
-      <ArticleReader
-        className="w-browser-article"
-        title={payload.title}
-        blocks={payload.blocks}
-        evidenceRefs={payload.evidenceRefs}
-        layoutKey={`${size}:${mode}`}
-      />
+  function updateReader(id: number, patch: Partial<Pick<OpenReader, 'content' | 'error' | 'reply'>>) {
+    setReaders(previous =>
+      previous.map(reader => (reader.id === id ? { ...reader, ...patch } : reader)),
     )
   }
-  if (payload.kind === 'image') {
-    return <MediaSurface src={payload.src} alt={payload.alt} source={payload.source} fit={wide ? 'contain' : 'cover'} caption={url} />
+
+  async function read(hit: Hit) {
+    const id = ++readerId.current
+    setReaders(previous => [{ id, hit }, ...previous])
+
+    try {
+      const content = await source.open(hit.url)
+      if (mounted.current) updateReader(id, { content })
+    } catch (cause) {
+      if (mounted.current) {
+        updateReader(id, {
+          error: cause instanceof Error ? cause.message : 'Could not read this source.',
+        })
+      }
+    }
   }
+
+  function searchForm() {
+    return (
+      <form className="w-browser-bar" onSubmit={submit}>
+        <SearchField
+          label="search the web"
+          placeholder="Search the web…"
+          value={query}
+          onChange={event => setQuery(event.currentTarget.value)}
+          className="w-browser-field"
+        />
+        <label className="bw-count-label">
+          Count
+          <input
+            className="bw-count"
+            type="number"
+            aria-label="Results per page"
+            title="Results per page"
+            min={1}
+            max={10}
+            required
+            value={limit || ''}
+            onChange={event => setLimit(Number(event.currentTarget.value))}
+          />
+        </label>
+        <button className="bw-action" type="submit">Search</button>
+      </form>
+    )
+  }
+
   return (
-    <VideoPlayer
-      className="w-browser-player"
-      src={payload.src}
-      poster={payload.poster}
-      source={payload.source}
-      density={size === '2x1' && !wide ? 'min' : 'full'}
-      mode={mode}
-    />
+    <div className="w-browser" data-wide={size === '4x2' || mode === 'fullscreen' || undefined}>
+      {session ? (
+        <button type="button" className="w-browser-back" onClick={closeResults}>
+          Close results
+        </button>
+      ) : (
+        <>
+          {searchForm()}
+          <p className="w-browser-note">
+            search, or open a result —{' '}
+            {source === fixtureSource ? 'offline sample results.' : 'connected to the local retrieval engine.'}
+          </p>
+        </>
+      )}
+
+      {createPortal(
+        <div className="bw-workspace">
+          {session && (
+            <section className="bw-window bw-results" aria-label="Search results window">
+              <header className="bw-chrome">
+                <span>Web search</span>
+                <button type="button" aria-label="Close search results" onClick={closeResults}>×</button>
+              </header>
+
+              <div className="bw-result-head">
+                <h2>{session.query}</h2>
+                {searchForm()}
+              </div>
+
+              {notice && <p className="bw-message">{notice}</p>}
+              {error && <p role="alert" className="bw-message">{error}</p>}
+
+              <ol className="bw-list" ref={resultsList}>
+                {hits.map((hit, index) => (
+                  <li key={hit.url}>
+                    <button type="button" title={hit.url} onClick={() => void read(hit)}>
+                      <span className="bw-rank">{String(index + 1).padStart(2, '0')}</span>
+                      <span className="bw-hit">
+                        <small>{hit.source}</small>
+                        <strong>{hit.title}</strong>
+                        {hit.snippet && <span>{hit.snippet}</span>}
+                      </span>
+                      <span aria-hidden="true">↗</span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+
+              <footer className="bw-footer">
+                <span role="status">{busy ? 'Searching…' : `${hits.length} results`}</span>
+                <button
+                  type="button"
+                  className="bw-action"
+                  disabled={busy || (!cursor && !error)}
+                  onClick={() => void load(session.query, session.limit, cursor, session.agent)}
+                >
+                  {busy ? 'Loading…' : error ? 'Retry search' : cursor ? `Next ${session.limit} results` : 'End of results'}
+                </button>
+              </footer>
+            </section>
+          )}
+
+          {readers.length > 0 && (
+            <div className="bw-readers" aria-label="Open readers">
+              {readers.map(reader => {
+                const { id, hit, content } = reader
+                const widgetPayload =
+                  content?.kind === 'article' || content?.kind === 'video' ? content : undefined
+
+                return (
+                  <section key={id} className="bw-window bw-reader" aria-label={`Reader ${id}: ${hit.title}`}>
+                    <header className="bw-chrome">
+                      <span>Reader {id} · {hit.source}</span>
+                      <button
+                        type="button"
+                        aria-label={`Close reader ${id}`}
+                        onClick={() => setReaders(previous => previous.filter(item => item.id !== id))}
+                      >
+                        ×
+                      </button>
+                    </header>
+
+                    <div className="bw-reader-body">
+                      {content ? (
+                        <>
+                          {content.notice && <p className="bw-message">{content.notice}</p>}
+                          {widgetPayload && (
+                            <button
+                              type="button"
+                              className="bw-action"
+                              onClick={() => updateReader(id, { reply: showInWidget(widgetPayload, commands) })}
+                            >
+                              open as widget
+                            </button>
+                          )}
+                          {reader.reply && <p className="bw-message" role="status">{reader.reply}</p>}
+                          <ReaderContent payload={content} url={hit.url} size={size} mode={mode} />
+                        </>
+                      ) : (
+                        <>
+                          <h2>{hit.title}</h2>
+                          <p role={reader.error ? 'alert' : 'status'}>{reader.error || 'Reading source…'}</p>
+                        </>
+                      )}
+                    </div>
+
+                    {/^https?:\/\//i.test(hit.url) && (
+                      <a className="bw-original" href={hit.url} target="_blank" rel="noopener noreferrer">
+                        Open original ↗
+                      </a>
+                    )}
+                  </section>
+                )
+              })}
+            </div>
+          )}
+        </div>,
+        document.body,
+      )}
+    </div>
   )
+}
+
+function ReaderContent({
+  payload,
+  url,
+  size,
+  mode,
+}: Pick<AppProps, 'size' | 'mode'> & { payload: ReadPayload; url: string }) {
+  switch (payload.kind) {
+    case 'article':
+      return (
+        <ArticleReader
+          className="w-browser-article"
+          title={payload.title}
+          blocks={payload.blocks}
+          evidenceRefs={payload.evidenceRefs}
+          layoutKey={`${size}:${mode}`}
+        />
+      )
+    case 'image':
+      return (
+        <MediaSurface
+          src={payload.src}
+          alt={payload.alt}
+          source={payload.source}
+          fit="contain"
+          caption={url}
+        />
+      )
+    case 'video':
+      return (
+        <VideoPlayer
+          className="w-browser-player"
+          src={payload.src}
+          poster={payload.poster}
+          source={payload.source}
+          density={size === '2x1' && mode !== 'fullscreen' ? 'min' : 'full'}
+          mode={mode}
+        />
+      )
+  }
 }

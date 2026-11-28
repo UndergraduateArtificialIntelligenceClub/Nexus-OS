@@ -96,3 +96,40 @@ async def test_unsafe_destination_does_not_trigger_backup():
     with pytest.raises(RetrievalError):
         await SearchWithFallback(primary, backup).search(QUERY)
     backup.search.assert_not_awaited()
+
+
+async def test_cursor_drains_buffer_follows_next_and_excludes_duplicates():
+    ddg = provider(200)
+    form = b'<form><input type="submit" value="Next"><input type="hidden" name="s" value="10"></form>'
+    second = b'<div class="result"><a class="result__a" href="https://example.com/new">New</a></div>'
+    ddg.fetcher.resource.side_effect = [
+        ResourceResponse(200, {}, RESULTS + form),
+        ResourceResponse(200, {}, RESULTS + second),
+    ]
+    first = await ddg.search(SearchWebToolRequest(query="eggs", limit=1))
+    buffered = await ddg.search(SearchWebToolRequest(query="eggs", limit=1, cursor=first.page.next_cursor))
+    assert ddg.fetcher.resource.await_count == 1
+    with pytest.raises(RetrievalError):
+        await ddg.search(SearchWebToolRequest(query="other", cursor=buffered.page.next_cursor))
+    last = await ddg.search(SearchWebToolRequest(query="eggs", limit=5, cursor=buffered.page.next_cursor))
+    assert [r.title for r in first.results + buffered.results + last.results] == ["Eggs", "Guide", "New"]
+    assert not last.page.has_more
+    assert "s=10" in ddg.fetcher.resource.await_args.args[0]
+
+
+async def test_google_backup_continues_with_google(html_fixtures):
+    from search.google import GoogleSearchAdapter
+    from search.http import DownloadedPage
+
+    primary = AsyncMock()
+    primary.search.side_effect = RetrievalError(SearchErrorCode.SEARCH_BLOCKED, "Blocked")
+    renderer = AsyncMock()
+    url = "https://www.google.com/search?q=eggs"
+    renderer.render.return_value = DownloadedPage(url, url, (html_fixtures / "google-results.html").read_bytes(), "utf-8")
+    chain = SearchWithFallback(primary, GoogleSearchAdapter(renderer, enabled=True))
+    first = await chain.search(SearchWebToolRequest(query="eggs", limit=2))
+    last = await chain.search(SearchWebToolRequest(query="eggs", limit=2, cursor=first.page.next_cursor))
+    assert len(first.results) == 2 and len(last.results) == 1 and not last.page.has_more
+    assert last.results[0].url not in [r.url for r in first.results]
+    primary.search.assert_awaited_once()
+    renderer.render.assert_awaited_once()

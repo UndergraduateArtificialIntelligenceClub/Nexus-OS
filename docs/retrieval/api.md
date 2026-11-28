@@ -12,7 +12,7 @@ HTTP requests from a tool back to FastAPI.
 | GET | `/api/v1/health` | None | Process health; does not launch Chromium or promise browser availability |
 | GET | `/health` | None | Process health without initializing AI-Core |
 | GET | `/api/v1/web/tools` | Bearer | Current retrieval mode, live-Google flag, and both tool definitions |
-| POST | `/api/v1/web/search` | Bearer | Calls `search_web(query, limit)` |
+| POST | `/api/v1/web/search` | Bearer | Calls `search_web(query, limit, cursor)` |
 | POST | `/api/v1/web/browse` | Bearer | Calls `fetch_page(url)` |
 | GET | `/docs`, `/openapi.json` | None | API documentation and schemas; no secrets |
 
@@ -24,6 +24,11 @@ remains its canonical registry discovery endpoint. Retrieval discovery is separa
 available at `/api/v1/web/tools` to preserve both contracts. Both web tools are registered
 with the AI-Core policy gateway. Voice and arbitrary tool invocation
 endpoints are not implemented by the retrieval service.
+
+Search returns up to five results by default (select 1–10). If
+`page.has_more` is true, send `page.next_cursor` with the same query to
+retrieve the next ranked batch. Cursors belong to one engine process and
+can expire. Restart the search if the API reports an expired cursor.
 
 ## Authentication and runtime mode
 

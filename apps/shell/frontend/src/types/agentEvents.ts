@@ -107,6 +107,8 @@ export type WidgetPayload =
   | { kind: 'article'; title: string; blocks: ArticleBlock[]; evidenceRefs: string[] }
   | {
       kind: 'search'
+      cursor?: string | null
+      notice?: string
       query: string
       results: Array<{ title: string; url: string; snippet: string; source: string }>
     }

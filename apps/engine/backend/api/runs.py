@@ -652,9 +652,30 @@ class RunManager:
         self._roster.run_paused(record.run_id, "paused by the user")
 
     def _complete(self, record: RunRecord, result: CoreRequestResult) -> None:
-        # The engine has no widget producers yet; web/tool results will add them.
         record.pending_verb = None
-        record.response = {"speech": result.response_text, "widgets": []}
+        widgets = []
+        # Use the gateway observation referenced by this run, including resumed
+        # requests. Never reconstruct results from the agent's speech.
+        for request_id in dict.fromkeys(record.request_ids):
+            if not result.receipt_refs:
+                break
+            for row in self._engine.repos.audit.list_for_request(request_id):
+                if row["event_type"] != "execution_observed":
+                    continue
+                detail = json.loads(row["detail"])
+                if (detail.get("execution_id") not in result.receipt_refs
+                        or detail.get("adapter") != "python.search_web" or not detail.get("output")):
+                    continue
+                page = detail["output"]
+                widgets.append({
+                    "kind": "search", "query": page["query"],
+                    "results": [{"title": hit["title"], "url": hit["url"],
+                                 "source": hit["source_name"], "snippet": hit.get("snippet") or ""}
+                                for hit in page["results"]],
+                    "cursor": page["page"].get("next_cursor"),
+                    "notice": " ".join(w["message"] for w in page.get("warnings", [])),
+                })
+        record.response = {"speech": result.response_text, "widgets": widgets}
         self._touch(record, status="completed")
         self._publish(record, EventType.run_response, dict(record.response))
         # Diagram step 22: speaking -> idle (the shell times it to playback).

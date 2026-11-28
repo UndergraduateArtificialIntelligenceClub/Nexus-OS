@@ -1,7 +1,8 @@
 // Every app the shell can open. Add an app here and the grid, agent and tray pick it up.
 
-import { BrowserApp } from '@/internal-apps/browser/frontend/src/App'
 import { AgentsManagerApp } from '@/internal-apps/agents-manager/frontend/src/App'
+import { DesktopBrowser } from '@/internal-apps/browser/frontend/src/DesktopBrowser'
+import { DesktopResults } from '@/internal-apps/search-results/DesktopResults'
 import { CalcApp } from '@/internal-apps/calc/frontend/src/App'
 import { CalendarApp } from '@/internal-apps/calendar/frontend/src/App'
 import { ClockApp } from '@/internal-apps/clock/frontend/src/App'
@@ -99,6 +100,16 @@ export const APPS = {
     phase: 'mvp',
     component: GalleryApp,
   },
+  'search-results': {
+    label: 'search results',
+    glyph: '[?]',
+    sizes: ['1x1', '2x1', '2x2', '4x2'],
+    defaultSize: '2x2',
+    aliases: ['search results', 'results'],
+    fullscreen: true,
+    phase: 'mvp',
+    component: DesktopResults,
+  },
   browser: {
     label: 'browser',
     glyph: '(~)',
@@ -107,7 +118,7 @@ export const APPS = {
     aliases: ['browser', 'web', 'search', 'browse'],
     fullscreen: true,
     phase: 'mvp',
-    component: BrowserApp,
+    component: DesktopBrowser,
   },
   video: {
     label: 'video',
