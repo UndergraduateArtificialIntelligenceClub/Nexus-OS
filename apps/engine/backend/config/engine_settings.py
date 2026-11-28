@@ -53,7 +53,7 @@ class EngineSettings:
     # Registry-backed application targets for the deterministic "open <app>"
     # recipe (trace A). Native wiring lands via modules/ipc -> Tauri.
     app_targets: str = field(
-        default_factory=lambda: _env("NEXUS_APP_TARGETS", "browser,email,calculator,editor")
+        default_factory=lambda: _env("NEXUS_APP_TARGETS", "browser,email,calculator,editor,calc,clock,notes,files,terminal,monitor,timer,gallery,search-results,video,reader,wm,settings,calendar,agents,tools")
     )
     # Approval lifetime for C5 requests, in seconds.
     approval_ttl_seconds: int = field(

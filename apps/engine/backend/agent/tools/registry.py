@@ -275,6 +275,17 @@ _ENTRIES: tuple[ToolEntry, ...] = (
         adapter_id="native.desktop_bridge",
         native_command_id="desktop.open_application",
     ),
+    *(ToolEntry(
+        tool_id=tool, version="1", capability_group="desktop.system",
+        description=description, input_model=model, output_keys=("observation",),
+        risk=RiskClass.reversible_write, side_effect=True, allowed_targets=(target,),
+        timeout_ms=10_000, idempotency=IdempotencyPolicy.idempotent,
+        adapter_id="native.desktop_bridge", native_command_id=f"desktop.{tool}",
+    ) for tool, description, model, target in (
+        ("close_application", "Close an application on the desktop.", OpenApplicationInput, "app_registry"),
+        ("fullscreen_application", "Show an application fullscreen.", OpenApplicationInput, "app_registry"),
+        ("tidy_desktop", "Pack the open widgets on the desktop grid.", _Input, "local_engine"),
+    )),
     # Wave-1 Automations (Issue #38 Brahma Migration)
     ToolEntry(
         tool_id="weather_report",

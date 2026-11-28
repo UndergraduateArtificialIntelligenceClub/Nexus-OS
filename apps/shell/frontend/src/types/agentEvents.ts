@@ -70,6 +70,8 @@ export interface EngineTool {
 
 export type UiAction =
   | 'open_app'
+  | 'tidy'
+  | 'fullscreen'
   | 'close_app'
   | 'focus'
   | 'move'

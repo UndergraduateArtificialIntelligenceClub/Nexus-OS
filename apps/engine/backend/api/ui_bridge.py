@@ -42,6 +42,9 @@ UiMapping = Callable[[dict[str, Any]], tuple[UiAction, Optional[str], dict[str, 
 # UI-backed: register it with a native_command_id in agent/tools/registry.py
 # and add one line here.
 NATIVE_TO_UI: dict[str, UiMapping] = {
+    "desktop.close_application": lambda args: (UiAction.close_app, args["application_id"], {}),
+    "desktop.fullscreen_application": lambda args: (UiAction.fullscreen, args["application_id"], {}),
+    "desktop.tidy_desktop": lambda args: (UiAction.tidy, None, {}),
     "desktop.open_application": lambda args: (
         UiAction.open_app, args["application_id"], {}
     ),

@@ -84,6 +84,8 @@ class UiAction(str, Enum):
     """``ui.command`` actions (agent-langgraph diagram, FIXED VALUES)."""
 
     open_app = "open_app"
+    tidy = "tidy"
+    fullscreen = "fullscreen"
     close_app = "close_app"
     focus = "focus"
     move = "move"
