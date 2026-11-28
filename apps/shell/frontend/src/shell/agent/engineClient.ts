@@ -9,6 +9,8 @@
 //   const { run_id } = await engine.startRun('open browser', 'voice')
 
 import type {
+  AgentCommandVerb,
+  AgentIdentity,
   ApiError,
   CreateRunBody,
   RunSource,
@@ -34,6 +36,9 @@ export interface EngineClientOptions {
   /** Apply a ui.command; the client sends the ui.command.ack from the result. */
   onUiCommand?: (command: UiCommandEvent['data']) => UiCommandResult | Promise<UiCommandResult>
   onConnectionChange?: (connected: boolean) => void
+  /** Listen only: send nothing on the socket (no ui.command.ack, no wm.state).
+   *  For extra sockets such as the agents roster; the shell's own client answers commands. */
+  observeOnly?: boolean
   /** For tests. */
   WebSocketImpl?: typeof WebSocket
   fetchImpl?: typeof fetch
@@ -62,7 +67,7 @@ export function createEngineClient(options: EngineClientOptions = {}) {
   let lastWmState: WmState | null = null
 
   const send = (type: string, data: unknown, runId: string | null = null) => {
-    if (socket?.readyState !== WS.OPEN) return false
+    if (options.observeOnly || socket?.readyState !== WS.OPEN) return false
     const message: WsEnvelope<string, unknown> = { type, session_id: sessionId, run_id: runId, ts: new Date().toISOString(), data }
     socket.send(JSON.stringify(message))
     return true
@@ -140,6 +145,23 @@ export function createEngineClient(options: EngineClientOptions = {}) {
     cancel: (runId: string) => request<RunView>('POST', `/agent/runs/${runId}/cancel`),
 
     getRun: (runId: string) => request<RunView>('GET', `/agent/runs/${runId}`),
+
+    /**
+     * Roster verbs (#57): the engine's per-agent command surface,
+     * `POST /api/v1/agents/{agent_id}/{verb}` (pause | resume | cancel | retry | run_now).
+     * Rejects with the shared error shape (409 CONFLICT) when the engine cannot
+     * honestly perform the verb for that agent's current status. A verb that
+     * policy gates returns `approval_required` with an `awaiting_input` run;
+     * answer its interrupt through `resume`, as for a task approval.
+     */
+    agentCommand: (agentId: string, verb: AgentCommandVerb) =>
+      request<{ agent_id: string; verb: AgentCommandVerb; run: RunView; approval_required?: boolean }>(
+        'POST', `/agents/${encodeURIComponent(agentId)}/${verb}`,
+      ),
+
+    /** Agent roster for this session; live changes arrive as agent.updated. */
+    listAgents: () =>
+      request<{ agents: AgentIdentity[] }>('GET', `/agents?session_id=${sessionId}`).then((body) => body.agents),
 
     /** Call on every layout change; re-sent automatically after a reconnect. */
     pushWmState: (state: WmState) => {
