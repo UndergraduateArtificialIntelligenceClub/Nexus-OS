@@ -179,6 +179,7 @@ class ArticleFetchRequest(ContractModel):
 
 
 class SearchWebToolRequest(ContractModel):
+    cursor: str | None = Field(default=None, min_length=1, max_length=MAX_CURSOR_LENGTH)
     query: str = Field(min_length=1, max_length=MAX_QUERY_LENGTH, strict=True)
     limit: int = Field(default=DEFAULT_TOOL_RESULT_LIMIT, ge=1, le=MAX_TOOL_RESULTS, strict=True)
 

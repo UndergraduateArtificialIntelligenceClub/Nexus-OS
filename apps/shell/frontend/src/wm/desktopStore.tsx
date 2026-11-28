@@ -8,6 +8,8 @@
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { getApp, isAppId, nearestSize, type AppId } from '@/apps/registry'
+import type { ResultSet } from '@/internal-apps/search-results/fixtures'
+import type { SearchResult } from '@/types/search'
 import type { AppMode } from '@/apps/types'
 import { COLS, ROWS, SIZE_DIMS, SIZE_ORDER, findSlot, fits, intersecting, isSize, pack, type Placement, type Size, type Slot } from './layout'
 import {
@@ -27,6 +29,10 @@ export interface AppInstance extends Placement {
 }
 
 export interface DesktopState {
+  /** Transient source content; only placements are saved to localStorage. */
+  searchResults?: ResultSet
+  browserSearch?: { query: string }
+  searchReader?: SearchResult
   instances: AppInstance[]
   focusedId: string | null
 }
@@ -93,6 +99,7 @@ export function createDesktopStore(initial: DesktopState) {
     const byId = new Map(changed.map((c) => [c.id, c]))
     const known = new Set(state.instances.map((i) => i.id))
     set({
+      ...state,
       instances: [...state.instances.map((i) => byId.get(i.id) ?? i), ...changed.filter((c) => !known.has(c.id))],
       focusedId,
     })
@@ -138,6 +145,7 @@ export function createDesktopStore(initial: DesktopState) {
       return `placed ${label}.`
     }
     const packed = pack([...onGrid(), fresh])
+    if (!packed && appId === 'search-results' && !req) return open(appId, '1x1')
     if (!packed) return `no room for ${label}. hide something first.`
     update(packed, fresh.id)
     return `made room and placed ${label}.`
@@ -156,6 +164,9 @@ export function createDesktopStore(initial: DesktopState) {
   const closeAll = (): string => {
     if (live().length === 0) return 'nothing to close.'
     set({
+      ...state,
+      searchReader: undefined,
+      searchResults: undefined,
       instances: state.instances
         .filter((i) => i.mode !== 'minimized' || i.exiting)
         .map((i) => ({ ...i, exiting: true })),
@@ -166,7 +177,11 @@ export function createDesktopStore(initial: DesktopState) {
 
   /** Drops an instance from state. The grid calls this when an exit animation finishes. */
   const remove = (id: string) => {
+    const removed = state.instances.find(it => it.id === id)
     set({
+      ...state,
+      ...(removed?.appId === 'browser' && !find('browser') ? { searchReader: undefined } : {}),
+      ...(removed?.appId === 'search-results' && !find('search-results') ? { searchResults: undefined } : {}),
       instances: state.instances.filter((i) => i.id !== id),
       focusedId: state.focusedId === id ? null : state.focusedId,
     })
@@ -318,6 +333,36 @@ export function createDesktopStore(initial: DesktopState) {
   }
 
   return {
+    startBrowserSearch(query: string) {
+      const reply = open('browser')
+      const browser = find('browser')
+      if (!browser || browser.mode === 'minimized') return reply
+      if (browser.mode !== 'fullscreen') exitFullscreen()
+      set({ ...state, searchReader: undefined, browserSearch: { query } })
+      return 'Searching the web.'
+    },
+    consumeBrowserSearch() {
+      const request = state.browserSearch
+      if (request) set({ ...state, browserSearch: undefined })
+      return request
+    },
+    presentSearch(data: ResultSet) {
+      const message = open('search-results')
+      const it = find('search-results')
+      if (!it || it.mode === 'minimized') return message
+      if (it.mode !== 'fullscreen') exitFullscreen()
+      set({ ...state, searchResults: data, searchReader: undefined })
+    },
+    openSearchReader(hit: SearchResult) {
+      const message = fullscreen('browser')
+      if (find('browser')?.mode !== 'fullscreen') return message
+      set({ ...state, searchReader: hit })
+    },
+    leaveSearchReader() {
+      set({ ...state, searchReader: undefined })
+      exitFullscreen()
+      open('search-results')
+    },
     getState: () => state,
     subscribe: (listener: () => void) => {
       listeners.add(listener)

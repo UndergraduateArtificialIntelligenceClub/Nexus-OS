@@ -66,7 +66,7 @@ async def tools(request: Request):
 @router.post("/web/search", response_model=SearchWebToolResponse, responses=ERROR_RESPONSES,
              summary="Find webpages using the configured browser search adapter")
 async def search_web(payload: SearchWebToolRequest, request: Request):
-    result = await request.app.state.retrieval_tools.search_web(payload.query, payload.limit)
+    result = await request.app.state.retrieval_tools.search_web(payload.query, payload.limit, cursor=payload.cursor)
     return response_for(request, result)
 
 

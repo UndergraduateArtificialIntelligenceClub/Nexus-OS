@@ -15,6 +15,7 @@ from search.models import (
     WebSearchRequest, WebSearchResult,
 )
 from search.network import public_url
+from search.providers.pagination import RankedPages
 from search.providers.base import ProviderPage, SearchProvider
 
 _ENDPOINT = "https://html.duckduckgo.com/html/"
@@ -25,7 +26,7 @@ def _text(element):
     return " ".join(element.text_content().split())
 
 
-def _parse(body: bytes, limit: int) -> ProviderPage[WebSearchResult]:
+def _parse(body: bytes):
     try:
         tree = html.fromstring(body, parser=html.HTMLParser(no_network=True, encoding="utf-8"))
     except (ValueError, etree.ParserError):
@@ -59,11 +60,15 @@ def _parse(body: bytes, limit: int) -> ProviderPage[WebSearchResult]:
             continue
         seen.add(url)
         results.append(hit)
-        if len(results) == limit:
-            break
     if not results and not tree.find_class("no-results"):
         raise RetrievalError(SearchErrorCode.EXTRACTION_FAILED, "No recognizable DuckDuckGo results.")
-    return ProviderPage(tuple(results))
+    params = {}
+    for form in tree.xpath('//form[.//input[@name="s"]]'):
+        if any(i.get("value", "").lower() == "next" for i in form.xpath('.//input[@type="submit"]')):
+            params = {i.get("name"): i.get("value", "") for i in form.xpath('.//input[@type="hidden"]')
+                      if i.get("name") in {"s", "v", "o", "dc", "api", "vqd", "nextParams"}}
+            break
+    return results, params
 
 
 class DuckDuckGoProvider(SearchProvider):
@@ -71,13 +76,20 @@ class DuckDuckGoProvider(SearchProvider):
 
     def __init__(self, fetcher: PublicHttpFetcher):
         self.fetcher = fetcher
+        self.pages = RankedPages("duckduckgo", "s")
 
     async def search_web(self, request: WebSearchRequest) -> ProviderPage[WebSearchResult]:
-        if request.cursor:
-            raise RetrievalError(SearchErrorCode.INVALID_REQUEST, "DuckDuckGo pagination is unavailable.")
-        params = {"q": request.query, "kp": _SAFE[request.safe_search]}
-        if request.locale:
-            params["kl"] = request.locale.lower()
+        key = (request.query, request.locale, request.safe_search)
+
+        async def fetch(params):
+            query = {**params, "q": request.query, "kp": _SAFE[request.safe_search]}
+            if request.locale:
+                query["kl"] = request.locale.lower()
+            return await self._fetch(query)
+
+        return await self.pages.page(key, request.limit, request.cursor, fetch)
+
+    async def _fetch(self, params):
         try:
             response = await self.fetcher.resource(_ENDPOINT + "?" + urlencode(params))
         except RetrievalError as error:
@@ -90,7 +102,7 @@ class DuckDuckGoProvider(SearchProvider):
             raise RetrievalError(SearchErrorCode.SEARCH_BLOCKED, "DuckDuckGo blocked the search.")
         if response.status != 200:
             raise RetrievalError(SearchErrorCode.PROVIDER_FAILURE, "DuckDuckGo search failed.", retryable=response.status >= 500)
-        return _parse(response.body, request.limit)
+        return _parse(response.body)
 
     async def search_images(self, request):
         raise RetrievalError(SearchErrorCode.PROVIDER_NOT_CONFIGURED, "DuckDuckGo image search is unavailable.")
@@ -103,5 +115,5 @@ class DuckDuckGoProvider(SearchProvider):
         page = await self.search_web(WebSearchRequest(**request.model_dump(), safe_search=SafeSearchMode.STRICT))
         return SearchWebToolResponse(
             request_id=uuid4().hex, query=request.query, results=list(page.results),
-            warnings=[], duration_ms=int((monotonic() - started) * 1000), page={"has_more": False},
+            warnings=[], duration_ms=int((monotonic() - started) * 1000), page={"has_more": page.has_more, "next_cursor": page.next_cursor},
         )

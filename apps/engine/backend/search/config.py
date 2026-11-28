@@ -32,6 +32,11 @@ class SearchWithFallback:
         self.google_first = google_first
 
     async def search(self, request):
+        if request.cursor:
+            # Continue with the provider that issued the token, including after fallback.
+            use_primary = request.cursor.startswith("google:") == self.google_first
+            provider = self.primary if use_primary else self.backup
+            return await provider.search(request)
         try:
             # Reserve time for the backup within the service's 45-second deadline.
             async with asyncio.timeout(20):
