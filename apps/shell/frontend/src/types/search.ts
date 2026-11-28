@@ -155,6 +155,7 @@ export interface SearchWarning {
 }
 
 export interface SearchWebToolRequest {
+  cursor?: string | null
   query: string
   limit?: number
 }

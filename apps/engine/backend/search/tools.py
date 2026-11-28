@@ -41,9 +41,9 @@ class RetrievalTools:
     def __init__(self, service: RetrievalService):
         self.service = service
 
-    async def search_web(self, query: str, limit: int = 5) -> SearchWebToolResponse | SearchErrorResponse:
+    async def search_web(self, query: str, limit: int = 5, cursor: str | None = None) -> SearchWebToolResponse | SearchErrorResponse:
         try:
-            request = SearchWebToolRequest(query=query, limit=limit)
+            request = SearchWebToolRequest(query=query, limit=limit, cursor=cursor)
         except ValidationError:
             return RetrievalError(SearchErrorCode.INVALID_REQUEST, "Invalid search query or limit.").response()
         try:

@@ -1,7 +1,6 @@
 // Turns a typed request into store actions and a reply for the avatar's bubble.
 // When the engine is connected, this is where its async answer comes back.
 
-import { displaySearchResponse, sampleSearchResponse } from '@/internal-apps/search-results/agentResponse'
 import type { Theme } from '@/theme'
 import type { DesktopStore } from '@/wm/desktopStore'
 import { anchorLabel, type Anchor } from './anchors'
@@ -21,8 +20,8 @@ export interface CommandContext {
 
 export function runCommand(text: string, ctx: CommandContext): Reply {
   const { desktop } = ctx
-  const search = /^search (?:the web )?for (.+)$/i.exec(text.trim())
-  if (search) return { text: displaySearchResponse(sampleSearchResponse(search[1]), desktop) }
+  const search = /^(?:please\s+)?search (?:the )?(?:web (?:for )?|for )(.+)$/i.exec(text.trim())
+  if (search) return { text: desktop.startBrowserSearch(search[1]) }
   const cmd = parseCommand(text)
   switch (cmd.type) {
     case 'open':

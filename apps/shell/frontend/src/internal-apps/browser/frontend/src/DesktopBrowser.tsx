@@ -26,7 +26,7 @@ function readerPayload(hit: SearchResult): ReadPayload {
 export function DesktopBrowser(props: AppProps) {
   const { state, store } = useDesktop()
   const hit = state.searchReader
-  if (!hit) return <BrowserApp {...props} />
+  if (!hit) return <BrowserApp {...props} pendingSearch={state.browserSearch} consumeSearch={store.consumeBrowserSearch} />
   return <div className="w-browser">
     <div><Button onClick={store.leaveSearchReader}>Back to results</Button></div>
     <Reader payload={readerPayload(hit)} url={hit.url} wide={props.mode === 'fullscreen' || props.size === '4x2'} />

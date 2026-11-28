@@ -1,14 +1,11 @@
 import type { ArticleBlock, WidgetPayload } from '@/types/agentEvents'
 
-// The browser's data seam. The web-search team's engine plugs in here behind the
-// shell's IPC contract (`search_web` / `fetch_article`, src/types/ipc.ts); until
-// that lands, the fixture source keeps the widget honest and fully offline.
-
-export type SearchPayload = Extract<WidgetPayload, { kind: 'search' }>
-export type ReadPayload = Extract<WidgetPayload, { kind: 'article' | 'image' | 'video' }>
+// Notices carry retrieval warnings, including the backend's fixture-data label.
+export type SearchPayload = Extract<WidgetPayload, { kind: 'search' }> & { notice?: string; cursor?: string }
+export type ReadPayload = Extract<WidgetPayload, { kind: 'article' | 'image' | 'video' }> & { notice?: string }
 
 export interface BrowserSource {
-  search(query: string): Promise<SearchPayload>
+  search(query: string, limit?: number, cursor?: string): Promise<SearchPayload>
   open(url: string): Promise<ReadPayload>
 }
 
@@ -91,12 +88,13 @@ const READS: Record<string, ReadPayload> = {
 const wait = (ms = 240) => new Promise((r) => setTimeout(r, ms))
 
 export const fixtureSource: BrowserSource = {
-  async search(query) {
+  async search(query, limit = 5, cursor) {
     await wait()
     return {
       kind: 'search',
       query,
-      results: RESULTS,
+      results: RESULTS.slice(Number(cursor ?? 0), Number(cursor ?? 0) + limit),
+      cursor: Number(cursor ?? 0) + limit < RESULTS.length ? String(Number(cursor ?? 0) + limit) : undefined,
     }
   },
 

@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest'
 import { AppHost } from '@/shell/AppHost'
 import { runCommand } from '@/shell/agent/runCommand'
 import { createDesktopStore, defaultDesktop, DesktopProvider, useDesktop } from '@/wm/desktopStore'
-import { displaySearchResponse } from './agentResponse'
+import { searchPageFromResponse } from './agentResponse'
 import { SearchResults } from './SearchResults'
 import { sampleResults } from './fixtures'
 
@@ -42,21 +42,27 @@ function TestDesk() {
   </>
 }
 
-it('presents the agent response before opening Browser and returns to the same results', () => {
+it('opens the shared Browser results and keeps the list visible beside each new reader', async () => {
   render(<DesktopProvider initial={{ instances: [], focusedId: null }}><TestDesk /></DesktopProvider>)
   fireEvent.click(screen.getByText('Ask agent'))
-  expect(screen.getByRole('heading', { name: 'desktop layouts' })).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: /How the desktop grid works/ }))
-  const reader = within(screen.getByRole('article'))
-  expect(reader.getByText(sampleResults.results[0].url)).toBeVisible()
-  fireEvent.click(screen.getByText('Back to results'))
-  expect(screen.getByRole('heading', { name: 'desktop layouts' })).toBeVisible()
+  const results = within(await screen.findByRole('region', { name: 'Search results window' }))
+  expect(results.getByRole('heading', { name: 'desktop layouts' })).toBeVisible()
+  const hit = await results.findByRole('button', { name: /Grid snapping/i })
+  fireEvent.click(hit)
+  fireEvent.click(hit)
+  expect(await screen.findByRole('button', { name: 'Close reader 2' })).toBeVisible()
+  expect(results.getByText('End of results')).toBeVisible()
 })
 
-it('fits the first-launch grid and ignores unrelated widgets and unsafe links', () => {
+it('fits the fixture widget on the first-launch grid', () => {
   const desktop = createDesktopStore(defaultDesktop())
-  displaySearchResponse({ speech: '', widgets: [{ kind: 'article' }, { kind: 'search', query: 'new query',
-    results: [{ title: 'invalid', url: 'javascript:alert(1)', source: 'test' }] }] }, desktop)
+  desktop.open('search-results')
   expect(desktop.find('search-results')?.size).toBe('1x1')
-  expect(desktop.getState().searchResults).toEqual({ query: 'new query', results: [] })
+})
+
+it('reads the page cursor and warnings and ignores unrelated widgets and unsafe links', () => {
+  const page = searchPageFromResponse({ speech: '', widgets: [{ kind: 'article' }, { kind: 'search',
+    query: 'new query', cursor: 'next', notice: 'Partial results',
+    results: [{ title: 'invalid', url: 'javascript:alert(1)', source: 'test' }] }] })
+  expect(page).toMatchObject({ query: 'new query', cursor: 'next', notice: 'Partial results', results: [] })
 })

@@ -21,6 +21,7 @@ export interface AppInstance extends Placement {
 export interface DesktopState {
   /** Transient source content; only placements are saved to localStorage. */
   searchResults?: ResultSet
+  browserSearch?: { query: string }
   searchReader?: SearchResult
   instances: AppInstance[]
   focusedId: string | null
@@ -315,6 +316,19 @@ export function createDesktopStore(initial: DesktopState) {
   }
 
   return {
+    startBrowserSearch(query: string) {
+      const reply = open('browser')
+      const browser = find('browser')
+      if (!browser || browser.mode === 'minimized') return reply
+      if (browser.mode !== 'fullscreen') exitFullscreen()
+      set({ ...state, searchReader: undefined, browserSearch: { query } })
+      return 'Searching the web.'
+    },
+    consumeBrowserSearch() {
+      const request = state.browserSearch
+      if (request) set({ ...state, browserSearch: undefined })
+      return request
+    },
     presentSearch(data: ResultSet) {
       const message = open('search-results')
       const it = find('search-results')
