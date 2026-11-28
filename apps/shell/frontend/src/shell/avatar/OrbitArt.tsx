@@ -8,7 +8,7 @@ import { startOrbit, type OrbitHandle, type OrbitState, type RampStop } from './
 export const ORB_SIZE = 176
 /** Idle this long and the orb dissolves into the dot field until something wakes it. */
 const DORMANT_AFTER_MS = 24_000
-/** Under reduced motion the orb changes state with a short opacity fade, then holds still. */
+/** Static states (reduced motion or roster error) change with a short opacity fade. */
 const FADE_MS = 160
 
 type LiveState = Exclude<OrbitState, 'dormant'>
@@ -99,6 +99,9 @@ export function OrbitArt({ status, reduced, dressing = 'quiet' }: OrbitArtProps)
   const stateKeyRef = useRef<string | null>(null)
   const dormantRef = useRef(false)
   const timerRef = useRef(0)
+  // Error is a still/fade state even without a reduced-motion preference.
+  // Working and quiet keep their normal motion.
+  const still = reduced || liveState(status, dressing) === 'error'
 
   const dissolve = useCallback(() => {
     dormantRef.current = true
@@ -134,7 +137,7 @@ export function OrbitArt({ status, reduced, dressing = 'quiet' }: OrbitArtProps)
     const orb = startOrbit(canvas, {
       fontSize: 9,
       state: liveState(status, dressing),
-      reduced,
+      reduced: still,
       accent: ramps.accent,
       ink: ramps.ink,
     })
@@ -148,17 +151,17 @@ export function OrbitArt({ status, reduced, dressing = 'quiet' }: OrbitArtProps)
     }
     // `status` and `dressing` are read once at mount; later changes go through setState below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, reduced, scheduleDissolve])
+  }, [theme, still, scheduleDissolve])
 
   // A status or aggregate change is activity: clear the dissolve, show the state.
   useEffect(() => {
-    const key = `${status}:${dressing}`
+    const key = liveState(status, dressing)
     const changed = stateKeyRef.current !== null && stateKeyRef.current !== key
     stateKeyRef.current = key
     dressingRef.current = dressing
     liveRef.current = liveState(status, dressing)
     wake()
-    if (reduced && changed) {
+    if (still && changed) {
       // Fade the new still frame in; never fade to blank.
       canvasRef.current?.animate([{ opacity: 0.35 }, { opacity: 1 }], {
         duration: FADE_MS,
@@ -166,7 +169,7 @@ export function OrbitArt({ status, reduced, dressing = 'quiet' }: OrbitArtProps)
       })
     }
     return () => window.clearTimeout(timerRef.current)
-  }, [status, dressing, reduced, wake])
+  }, [status, dressing, still, wake])
 
   // Pointer-down, focus or merely resting the pointer on the avatar wakes it too.
   useEffect(() => {
