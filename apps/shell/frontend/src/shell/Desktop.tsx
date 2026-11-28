@@ -90,8 +90,14 @@ function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps)
     setSpot({ open: true, origin: origin ?? document.querySelector<HTMLElement>('[data-spotlight-origin]') })
   }, [])
   const closeSpotlight = useCallback(() => setSpot((s) => ({ ...s, open: false })), [])
-  // #56: a dressed orb points at the roster; `open` also focuses/restores it.
-  const openRoster = useCallback(() => { desktop.open('agents') }, [desktop])
+  // #56: a dressed orb points at the roster. First click opens/focuses it;
+  // later clicks toggle the documented fullscreen view, returning to its cell.
+  const openRoster = useCallback(() => {
+    const roster = desk.instances.find((i) => i.appId === 'agents')
+    if (!roster) return desktop.open('agents')
+    if (roster.mode === 'fullscreen') return desktop.exitFullscreen()
+    return desktop.fullscreen('agents')
+  }, [desk.instances, desktop])
 
   // Desktop-wide keys. Layers that handle a key themselves (Spotlight, the dock, the
   // avatar picker) stop it before it reaches here.
