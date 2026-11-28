@@ -12,7 +12,7 @@ HTTP requests from a tool back to FastAPI.
 | GET | `/api/v1/health` | None | Process health; does not launch Chromium or promise browser availability |
 | GET | `/health` | None | Process health without initializing AI-Core |
 | GET | `/api/v1/web/tools` | Bearer | Current retrieval mode, live-Google flag, and both tool definitions |
-| POST | `/api/v1/web/search` | Bearer | Calls `search_web(query, limit)` |
+| POST | `/api/v1/web/search` | Bearer | Calls `search_web(query, limit, cursor)` |
 | POST | `/api/v1/web/browse` | Bearer | Calls `fetch_page(url)` |
 | GET | `/docs`, `/openapi.json` | None | API documentation and schemas; no secrets |
 
@@ -24,6 +24,11 @@ remains its canonical registry discovery endpoint. Retrieval discovery is separa
 available at `/api/v1/web/tools` to preserve both contracts. Both web tools are registered
 with the AI-Core policy gateway. Voice and arbitrary tool invocation
 endpoints are not implemented by the retrieval service.
+
+Search returns up to five results by default (select 1–10). If
+`page.has_more` is true, send `page.next_cursor` with the same query to
+retrieve the next ranked batch. Cursors belong to one engine process and
+can expire. Restart the search if the API reports an expired cursor.
 
 ## Authentication and runtime mode
 
@@ -37,10 +42,12 @@ Do not commit real tokens or put them in frontend assets.
 startup. Fixture mode has a closed set of example URLs and cannot contact arbitrary
 sites. Both successful search and page responses contain a `fixture_data` warning.
 
-`NEXUS_GOOGLE_SEARCH_ENABLED=1` enables the Google adapter only in live mode.
-Leave it unset unless applicable permission for automated Google access exists.
-The flag is configuration, not permission. A live test on 2026-11-11 was redirected
-to Google's `/sorry/index` access challenge; successful live retrieval remains unverified.
+Live search defaults to `NEXUS_SEARCH_PROVIDER=duckduckgo-google`. Set
+`NEXUS_GOOGLE_SEARCH_ENABLED=0` to disable Google. Provider selection also
+accepts `duckduckgo`, `google`, and the legacy `google-duckduckgo` order.
+When a backup succeeds the response includes the primary failure code in
+`warnings`. If both providers fail, the endpoint returns the backup's error.
+Google may reject automated requests with an access challenge.
 Challenge redirects now return `search_blocked` before Chromium reaches an internal
 error page. The tool does not bypass challenges or substitute fixture results.
 See [Google's machine-generated traffic policy](https://developers.google.com/search/docs/essentials/spam-policies#machine-generated-traffic).

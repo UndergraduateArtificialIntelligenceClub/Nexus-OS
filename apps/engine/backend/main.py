@@ -25,7 +25,7 @@ from pydantic import ValidationError
 from fastapi.exceptions import RequestValidationError
 from agent.tools import RetrievalToolRegistry
 from search.browser import BrowserRuntime
-from search.config import create_service
+from search.config import create_service, google_search_enabled
 from search.api import router as retrieval_router, domain_error, validation_error, RetrievalRequestMiddleware
 from search.errors import RetrievalError
 
@@ -38,7 +38,7 @@ async def lifespan(app: FastAPI):
     async with BrowserRuntime() as browser:
         app.state.retrieval_browser = browser
         app.state.retrieval_mode = os.getenv("NEXUS_RETRIEVAL_MODE", "live")
-        app.state.google_live_enabled = app.state.retrieval_mode == "live" and os.getenv("NEXUS_GOOGLE_SEARCH_ENABLED") == "1"
+        app.state.google_live_enabled = app.state.retrieval_mode == "live" and google_search_enabled()
         app.state.retrieval_api_token = os.getenv("NEXUS_API_TOKEN", "")
         service = create_service(browser, mode=app.state.retrieval_mode, google_enabled=app.state.google_live_enabled)
         app.state.retrieval_registry = RetrievalToolRegistry(service)

@@ -78,6 +78,16 @@ async def test_supervised_web_query(auto_approve, engine):
     assert observations[0]["adapter"] == "python.search_web"
     assert observations[0]["execution_id"] in result.receipt_refs
 
+    from api.runs import RunManager, RunRecord
+    from api.hub import SessionHub
+    record = RunRecord(request.request_id, request.session_id, "text",
+                       request_ids=[request.request_id, result.request_id])
+    RunManager(engine, SessionHub())._complete(record, result)
+    widget, = record.response["widgets"]
+    assert widget["query"] == query
+    assert [hit["url"] for hit in widget["results"]] == result.evidence_refs
+    assert widget["cursor"] == observations[0]["output"]["page"]["next_cursor"]
+
 
 async def test_supervised_fetch_preserves_redirect_sources(engine):
     original = "https://example.org/article"
