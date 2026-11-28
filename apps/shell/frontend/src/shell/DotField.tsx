@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import type { Theme } from '@/theme'
+import type { RosterDressing } from './events/bus'
 import type { AgentStatus } from './agent/agentStore'
+import { effectiveDressing } from './agent/dressing'
 
 /**
  * Full-screen dot grid behind the widgets (inspired by Google Stitch).
@@ -46,8 +48,6 @@ interface Ripple {
   life: number
 }
 
-const WORKING: AgentStatus[] = ['listening', 'thinking', 'speaking']
-
 function parseRGB(v: string): [number, number, number] | null {
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v.trim())
   if (hex) {
@@ -63,12 +63,22 @@ function parseRGB(v: string): [number, number, number] | null {
   return null
 }
 
-export function DotField({ theme, reduced, soul }: { theme: Theme; reduced: boolean; soul?: Soul | null }) {
+export interface DotFieldProps {
+  theme: Theme
+  reduced: boolean
+  soul?: Soul | null
+  /** Roster aggregate from the shell bus; quiet means the conversation leads. */
+  dressing?: RosterDressing
+}
+
+export function DotField({ theme, reduced, soul, dressing = 'quiet' }: DotFieldProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // Latest soul without restarting the field; the loop reads it every frame.
   const soulRef = useRef<Soul | null>(soul ?? null)
+  const dressingRef = useRef<RosterDressing>(dressing)
   const wakeRef = useRef<(() => void) | null>(null)
   const paintRef = useRef<(() => void) | null>(null)
+  const dressed = (status: AgentStatus) => effectiveDressing(status, dressingRef.current)
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -91,7 +101,7 @@ export function DotField({ theme, reduced, soul }: { theme: Theme; reduced: bool
     let t = 0
     const ripples: Ripple[] = []
     let nextRipple = 0
-    let prevStatus: AgentStatus | null = soulRef.current?.status ?? null
+    let prevDressing: RosterDressing | null = null
 
     const build = () => {
       dpr = window.devicePixelRatio || 1
@@ -122,7 +132,7 @@ export function DotField({ theme, reduced, soul }: { theme: Theme; reduced: bool
       const dy = y - s.y
       const d = Math.hypot(dx, dy)
       if (d >= MAX_REACH) return 0
-      const working = WORKING.includes(s.status)
+      const working = dressed(s.status) === 'working'
       let e =
         Math.exp(-(d * d) / (GLOW_REACH * GLOW_REACH)) *
         (working ? 0.35 : 0.55) *
@@ -140,17 +150,19 @@ export function DotField({ theme, reduced, soul }: { theme: Theme; reduced: bool
       t += dt
       const s = soulRef.current
       if (s) {
-        // A change into error fires one sharp shockwave.
-        if (s.status === 'error' && prevStatus !== 'error') {
+        const state = dressed(s.status)
+        // A change into error fires one sharp shockwave. The roster can trigger
+        // it even while the conversation itself is quiet.
+        if (state === 'error' && prevDressing !== 'error') {
           ripples.push({ born: t, speed: BURST_SPEED, amp: BURST_AMP, life: BURST_LIFE })
           nextRipple = t + RIPPLE_PERIOD
         }
-        // While working, expanding rings keep rolling out of the avatar.
-        if (WORKING.includes(s.status) && t >= nextRipple) {
+        // Any working hand - roster or conversation - keeps rings rolling.
+        if (state === 'working' && t >= nextRipple) {
           ripples.push({ born: t, speed: RIPPLE_SPEED, amp: 8, life: 2.6 })
           nextRipple = t + RIPPLE_PERIOD
         }
-        prevStatus = s.status
+        prevDressing = state
       }
       for (let i = ripples.length - 1; i >= 0; i--) if (t - ripples[i].born > ripples[i].life) ripples.splice(i, 1)
 
@@ -176,7 +188,7 @@ export function DotField({ theme, reduced, soul }: { theme: Theme; reduced: bool
           const d = Math.hypot(dx, dy)
           if (d < MAX_REACH && d > 0.001) {
             // Slow breathing: a gentle steady push in the accent color.
-            let a = (WORKING.includes(s.status) ? 2 : 4) * Math.exp(-(d * d) / (GLOW_REACH * GLOW_REACH)) * (0.6 + 0.4 * Math.sin(t * 1.9))
+            let a = (dressed(s.status) === 'working' ? 2 : 4) * Math.exp(-(d * d) / (GLOW_REACH * GLOW_REACH)) * (0.6 + 0.4 * Math.sin(t * 1.9))
             for (const rp of ripples) {
               const age = t - rp.born
               a += rp.amp * Math.exp(-Math.pow((d - age * rp.speed) / RIPPLE_WIDTH, 2)) * (1 - age / rp.life)
@@ -225,6 +237,26 @@ export function DotField({ theme, reduced, soul }: { theme: Theme; reduced: bool
         grad.addColorStop(1, `rgba(${accent[0]},${accent[1]},${accent[2]},0)`)
         ctx.fillStyle = grad
         ctx.fillRect(s.x - haloR, s.y - haloR, haloR * 2, haloR * 2)
+        // Reduced motion gets still equivalents instead of ripples: a held
+        // halo for working, a fixed burst ring for error. Painted once.
+        if (reduced) {
+          const state = dressed(s.status)
+          if (state !== 'quiet') {
+            const ring = state === 'error' ? 96 : 72
+            ctx.strokeStyle = `rgba(${accent[0]},${accent[1]},${accent[2]},${state === 'error' ? 0.34 : 0.2})`
+            ctx.lineWidth = state === 'error' ? 2.5 : 1.5
+            ctx.beginPath()
+            ctx.arc(s.x, s.y, ring, 0, Math.PI * 2)
+            ctx.stroke()
+            if (state === 'error') {
+              ctx.strokeStyle = `rgba(${accent[0]},${accent[1]},${accent[2]},0.16)`
+              ctx.lineWidth = 1
+              ctx.beginPath()
+              ctx.arc(s.x, s.y, ring * 1.4, 0, Math.PI * 2)
+              ctx.stroke()
+            }
+          }
+        }
       }
       // How lit each dot is, then three draw buckets: plain, lit, hot.
       if (s) {
@@ -318,12 +350,14 @@ export function DotField({ theme, reduced, soul }: { theme: Theme; reduced: bool
     }
   }, [theme, reduced])
 
-  // Soul updates flow into the running loop without touching the field itself.
+  // Soul and aggregate updates flow into the loop without touching the field.
   useEffect(() => {
     soulRef.current = soul ?? null
-    if (soul) wakeRef.current?.()
+    dressingRef.current = dressing
+    if (reduced) paintRef.current?.()
+    else if (soul) wakeRef.current?.()
     else paintRef.current?.()
-  }, [soul])
+  }, [soul, dressing, reduced])
 
   return <canvas ref={canvasRef} className="nx-dots" aria-hidden="true" />
 }

@@ -10,11 +10,13 @@ import {
   mergeSnapshot,
   orderRows,
   rosterCounts,
+  rosterDressing,
   rosterSummary,
   toRow,
   upsertRow,
   verbsFor,
 } from './roster'
+import { getRosterAggregate, resetRosterAggregate, subscribeRosterAggregate, type RosterDressing } from '@/shell/events/bus'
 import { T0, agent, fakeFeed, updated } from './testFeed'
 
 const T1 = '2026-11-23T10:00:05Z'
@@ -130,6 +132,35 @@ describe('rows', () => {
     expect(rosterSummary([toRow(agent('a', { status: 'done' }))])).toBe('all quiet')
   })
 
+  it('dresses the orb from the aggregate: error > working > quiet (#56)', () => {
+    const row = (status: AgentStatus) => toRow(agent(`task:${status}`, { status }))
+    expect(rosterDressing([])).toBe('quiet')
+    expect(rosterDressing([row('idle'), row('done'), row('paused')])).toBe('quiet')
+    expect(rosterDressing([row('running'), row('waiting')])).toBe('working')
+    expect(rosterDressing([row('waiting')])).toBe('working')
+    expect(rosterDressing([row('running'), row('error')])).toBe('error')
+  })
+
+  it('publishes dressing changes to the shell bus (#56)', async () => {
+    resetRosterAggregate()
+    try {
+      const seen: RosterDressing[] = []
+      const unsubscribe = subscribeRosterAggregate((a) => seen.push(a.dressing))
+      const source = fixtureRosterSource(fixtureAgents(Date.parse(T0)).slice(0, 1))
+      const stop = source.start()
+      expect(seen).toEqual(['error'])
+      expect(getRosterAggregate()?.counts.error).toBe(1)
+
+      await source.commands!.command('supervisor:run-sync', 'retry')
+      expect(seen).toEqual(['error', 'working', 'quiet'])
+      expect(getRosterAggregate()?.dressing).toBe('quiet')
+      stop()
+      unsubscribe()
+    } finally {
+      resetRosterAggregate()
+    }
+  })
+
   it('formats elapsed time', () => {
     expect(formatElapsed(null, 1_000)).toBe('—')
     expect(formatElapsed(950_000, 1_000_000)).toBe('50s')
@@ -195,6 +226,17 @@ describe('mergeSnapshot', () => {
 })
 
 describe('live roster source', () => {
+  it('opens one feed when both the shell and the widget start it (#56)', () => {
+    const harness = fakeFeed()
+    const source = liveRosterSource(harness.feed)
+    const stopShell = source.start()
+    const stopWidget = source.start()
+    stopWidget()
+    expect(harness.close).not.toHaveBeenCalled()
+    stopShell()
+    expect(harness.close).toHaveBeenCalledTimes(1)
+  })
+
   it('syncs on connect, then folds agent.updated events', async () => {
     const harness = fakeFeed()
     const source = liveRosterSource(harness.feed)

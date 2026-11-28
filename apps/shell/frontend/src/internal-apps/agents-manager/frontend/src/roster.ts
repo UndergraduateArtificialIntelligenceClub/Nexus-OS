@@ -6,6 +6,7 @@
 
 import { createEngineClient } from '@/shell/agent/engineClient'
 import { engineSessionId } from '@/shell/agent/engineSession'
+import { publishRosterAggregate, type RosterDressing } from '@/shell/events/bus'
 import type {
   AgentCommandVerb,
   AgentIdentity,
@@ -187,6 +188,7 @@ function createStore(initial: RosterSnapshot) {
     get: () => state,
     set(next: RosterSnapshot) {
       state = next
+      publishAggregate(next.rows)
       for (const listener of [...listeners]) listener()
     },
     subscribe(listener: () => void) {
@@ -210,7 +212,10 @@ export function fixtureRosterSource(agents: readonly AgentIdentity[] = fixtureAg
   let rows: AgentRow[] = agents.map(toRow)
   const listeners = new Set<() => void>()
 
-  const emit = () => { for (const listener of [...listeners]) listener() }
+  const emit = () => {
+    publishAggregate(rows)
+    for (const listener of [...listeners]) listener()
+  }
   const settle = (id: string, status: AgentStatus, activity: string) => {
     const at = Date.now()
     rows = rows.map((row) =>
@@ -315,12 +320,19 @@ export function fixtureRosterSource(agents: readonly AgentIdentity[] = fixtureAg
       listeners.add(listener)
       return () => { listeners.delete(listener) }
     },
-    start: () => () => {},
+    start() {
+      publishAggregate(rows)
+      return () => {}
+    },
   }
 }
 
 export function liveRosterSource(feed: RosterFeed = engineRosterFeed(), now = Date.now): RosterSource {
   const store = createStore({ rows: [], connection: 'connecting', frozenAt: null })
+  // A shell-owned source can be started by the Desktop and by the widget at
+  // the same time. One feed per source, refcounted, so no second socket opens.
+  let stopFeed: (() => void) | null = null
+  let users = 0
 
   const freeze = () => {
     const state = store.get()
@@ -339,7 +351,19 @@ export function liveRosterSource(feed: RosterFeed = engineRosterFeed(), now = Da
     snapshot: store.get,
     subscribe: store.subscribe,
     start() {
+      users += 1
+      const release = () => {
+        users = Math.max(0, users - 1)
+        if (users === 0 && stopFeed) {
+          const stop = stopFeed
+          stopFeed = null
+          stop()
+        }
+      }
+      if (stopFeed) return release // already streaming for another consumer
+
       let active = true
+      publishAggregate(store.get().rows)
       let sync = 0
       // Agents reported by events since the socket opened.
       let fresh = new Map<string, AgentRow>()
@@ -375,10 +399,11 @@ export function liveRosterSource(feed: RosterFeed = engineRosterFeed(), now = Da
         },
       })
 
-      return () => {
+      stopFeed = () => {
         active = false
         close()
       }
+      return release
     },
   }
 }
@@ -444,6 +469,20 @@ export function rosterSummary(rows: readonly AgentRow[]): string {
   if (counts.paused) parts.push(`${counts.paused} paused`)
   if (counts.error) parts.push(`${counts.error} error`)
   return parts.length ? parts.join(' · ') : 'all quiet'
+}
+
+/** The orb's one aggregate: error wins, any active work next, otherwise quiet.
+ *  `waiting` is active here because it is blocked on a human decision (#56). */
+export function rosterDressing(rows: readonly AgentRow[]): RosterDressing {
+  const counts = rosterCounts(rows)
+  if (counts.error > 0) return 'error'
+  if (counts.running > 0 || counts.waiting > 0) return 'working'
+  return 'quiet'
+}
+
+/** Publish from the source's single exit point; rows stay engine-owned. */
+function publishAggregate(rows: readonly AgentRow[]): void {
+  publishRosterAggregate({ dressing: rosterDressing(rows), counts: rosterCounts(rows) })
 }
 
 /** `2m14s`, `40s`, `1h02m`; an em dash when there is nothing to time. */
