@@ -37,10 +37,12 @@ Do not commit real tokens or put them in frontend assets.
 startup. Fixture mode has a closed set of example URLs and cannot contact arbitrary
 sites. Both successful search and page responses contain a `fixture_data` warning.
 
-`NEXUS_GOOGLE_SEARCH_ENABLED=1` enables the Google adapter only in live mode.
-Leave it unset unless applicable permission for automated Google access exists.
-The flag is configuration, not permission. A live test on 2026-11-11 was redirected
-to Google's `/sorry/index` access challenge; successful live retrieval remains unverified.
+Live search defaults to `NEXUS_SEARCH_PROVIDER=duckduckgo-google`. Set
+`NEXUS_GOOGLE_SEARCH_ENABLED=0` to disable Google. Provider selection also
+accepts `duckduckgo`, `google`, and the legacy `google-duckduckgo` order.
+When a backup succeeds the response includes the primary failure code in
+`warnings`. If both providers fail, the endpoint returns the backup's error.
+Google may reject automated requests with an access challenge.
 Challenge redirects now return `search_blocked` before Chromium reaches an internal
 error page. The tool does not bypass challenges or substitute fixture results.
 See [Google's machine-generated traffic policy](https://developers.google.com/search/docs/essentials/spam-policies#machine-generated-traffic).
