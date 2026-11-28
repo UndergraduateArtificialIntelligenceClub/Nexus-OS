@@ -1,5 +1,5 @@
 // Client for the engine's /api/v1 surface: REST for runs, one WebSocket for events.
-// Not wired into the shell yet - see docs/AI-Core/07-api-flow.md, "Wiring the shell".
+// The shell maintains the command socket for its desktop session.
 //
 //   const engine = createEngineClient({
 //     onEvent: (e) => { if (e.type === 'agent.state') avatar.set(e.data.state) },
@@ -57,7 +57,7 @@ export class EngineError extends Error {
 const RECONNECT_MS = [500, 1000, 2000, 5000]
 
 export function createEngineClient(options: EngineClientOptions = {}) {
-  const baseUrl = (options.baseUrl ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
+  const baseUrl = (options.baseUrl ?? import.meta.env.VITE_NEXUS_ENGINE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
   const sessionId = options.sessionId ?? crypto.randomUUID()
   const WS = options.WebSocketImpl ?? WebSocket
   const doFetch = options.fetchImpl ?? fetch.bind(globalThis)
@@ -85,22 +85,26 @@ export function createEngineClient(options: EngineClientOptions = {}) {
   }
 
   const connect = () => {
+    if (socket) return
     closedByUs = false
     const url = `${baseUrl.replace(/^http/, 'ws')}/api/v1/ws?session_id=${sessionId}`
     const ws = new WS(url)
     socket = ws
     ws.onopen = () => {
+      if (socket !== ws) return
       attempt = 0
       options.onConnectionChange?.(true)
       if (lastWmState) send('wm.state', lastWmState)
     }
     ws.onmessage = (message) => {
+      if (socket !== ws) return
       const event = JSON.parse(String(message.data)) as ServerEvent
       if (event.type === 'ui.command') void handleUiCommand(event)
       options.onEvent?.(event)
     }
     ws.onclose = () => {
-      if (socket === ws) socket = null
+      if (socket !== ws) return
+      socket = null
       options.onConnectionChange?.(false)
       if (closedByUs) return
       const delay = RECONNECT_MS[Math.min(attempt++, RECONNECT_MS.length - 1)]

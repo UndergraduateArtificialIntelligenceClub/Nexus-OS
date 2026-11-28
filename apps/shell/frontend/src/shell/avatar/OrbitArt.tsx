@@ -14,6 +14,8 @@ const STATE: Record<AgentStatus, LiveState> = {
   idle: 'idle',
   listening: 'listening',
   thinking: 'thinking',
+  acting: 'thinking',
+  waiting: 'listening',
   speaking: 'speaking',
   error: 'error',
 }

@@ -4,10 +4,13 @@
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { isAnchor, type Anchor } from './anchors'
 
-export type AgentStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'error'
+import type { AgentStateName, RunSource } from '@/types/agentEvents'
+
+export type AgentStatus = AgentStateName
 
 export interface AgentState {
   status: AgentStatus
+  online: boolean
   reply: string
   /** The last reply was a failure. Outlives the brief `error` status, like the bubble does. */
   replyError: boolean
@@ -33,10 +36,10 @@ const ERROR_MS = 1600
 export type AgentStore = ReturnType<typeof createAgentStore>
 
 /** Turns a request into a reply. Gets the store so it can move the avatar. */
-export type AgentRun = (text: string, agent: AgentStore) => Reply | Promise<Reply>
+export type AgentRun = (text: string, agent: AgentStore, source: RunSource) => Reply | Promise<Reply | void>
 
 export function createAgentStore(run: AgentRun) {
-  let state: AgentState = { status: 'idle', reply: '', replyError: false, replyId: 0, anchor: loadAnchor() }
+  let state: AgentState = { status: 'idle', online: false, reply: '', replyError: false, replyId: 0, anchor: loadAnchor() }
   const listeners = new Set<() => void>()
   let settle = 0
 
@@ -55,16 +58,16 @@ export function createAgentStore(run: AgentRun) {
   }
 
   /** Runs a request. Shows "thinking" only while an answer is actually pending. */
-  const ask = (text: string) => {
+  const ask = (text: string, source: RunSource = 'text') => {
     if (!text.trim()) return
-    const result = run(text, api)
+    const result = run(text, api, source)
     if (!(result instanceof Promise)) {
       say(result)
       return
     }
     window.clearTimeout(settle)
     set({ status: 'thinking' })
-    result.then(say, () => say({ text: "couldn't reach the agent. try again.", error: true }))
+    result.then(reply => { if (reply) say(reply) }, () => say({ text: "couldn't reach the agent. try again.", error: true }))
   }
 
   const setAnchor = (anchor: Anchor) => {
@@ -84,6 +87,13 @@ export function createAgentStore(run: AgentRun) {
       return () => {
         listeners.delete(listener)
       }
+    },
+    setOnline(online: boolean) { set({ online }) },
+    engineState(status: AgentStatus) {
+      // Let reply animation finish when the engine immediately returns to idle.
+      if (status === 'idle' && (state.status === 'speaking' || state.status === 'error')) return
+      if (status !== 'speaking') window.clearTimeout(settle)
+      set({ status })
     },
     say,
     ask,
@@ -109,7 +119,7 @@ export function AgentProvider({ children, run }: { children: ReactNode; run: Age
   // The store is made once; it always calls the latest `run`.
   const [box] = useState(() => ({ run }))
   box.run = run
-  const [store] = useState(() => createAgentStore((text, agent) => box.run(text, agent)))
+  const [store] = useState(() => createAgentStore((text, agent, source) => box.run(text, agent, source)))
   return <AgentContext.Provider value={store}>{children}</AgentContext.Provider>
 }
 

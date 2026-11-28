@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ThemeProvider, useReducedMotion, useTheme } from '@/theme'
 import { DesktopProvider, useDesktop } from '@/wm/desktopStore'
 import { AgentProvider, useAgent, type AgentRun } from './agent/agentStore'
 import { anchorPoint } from './agent/anchors'
+import { EngineConnection } from './agent/EngineConnection'
+import type { EngineClient } from './agent/engineClient'
 import { runCommand } from './agent/runCommand'
 import { AgentAvatar, AVATAR_SIZE } from './avatar/AgentAvatar'
 import { Dock } from './chrome/Dock'
@@ -30,17 +32,23 @@ function AgentLayer() {
   const { store: desktop } = useDesktop()
   const [dockSummon, setDockSummon] = useState(0)
 
-  const run: AgentRun = (text, agent) =>
-    runCommand(text, {
+  const engine = useRef<EngineClient | null>(null)
+  const run: AgentRun = (text, agent, source) => {
+    if (engine.current?.isConnected()) {
+      return engine.current.startRun(text, source).then(() => undefined)
+    }
+    return runCommand(text, {
       desktop,
       theme,
       setTheme,
       moveAvatar: agent.setAnchor,
       showDock: () => setDockSummon((n) => n + 1),
     })
+  }
 
   return (
     <AgentProvider run={run}>
+      <EngineConnection handle={engine} />
       <DesktopScreen dockSummon={dockSummon} summonDock={() => setDockSummon((n) => n + 1)} />
     </AgentProvider>
   )
