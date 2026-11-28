@@ -139,7 +139,7 @@ API flow surface (`/api/v1`, full reference in `docs/AI-Core/07-api-flow.md`):
   roster verbs (#57), typed `409` when the engine cannot honestly perform
   them (a pause or cancel completes the in-flight tool call first, then
   stops - never a prompt)
-- `GET /api/v1/tools`, `GET /api/v1/health`
+- `GET /api/v1/tools`, `PATCH /api/v1/tools/{tool_id}` (tighten-only `require_approval`), `GET /api/v1/health`
 - `PUT/GET /api/v1/workspaces/{workspace_id}`: shell layout persistence
   (`persist_workspace` / restore on launch) in SQLite `workspaces.layout`
   (issue #28). CORS allows only local shell origins (Vite, Tauri).
