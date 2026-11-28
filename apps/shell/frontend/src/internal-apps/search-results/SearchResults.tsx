@@ -18,7 +18,7 @@ export function SearchResults({ view, onRead, compact }: Props) {
   const { query, results } = view.data
   if (!results.length) return <MediaStates state="empty" emptyHint={`No results for “${query}”`} />
   return <div className="nx-search-results" data-compact={compact || undefined}>
-    <header><h2>{query}</h2><span>{results.length} results</span></header>
+    <header><h2>{query}</h2><span>{results.length} {results.length === 1 ? 'result' : 'results'}</span></header>
     {(['web', 'image', 'video'] as const).map(kind => {
       const hits = results.filter(hit => hit.kind === kind)
       if (!hits.length) return null

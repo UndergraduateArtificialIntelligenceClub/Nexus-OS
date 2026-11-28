@@ -12,8 +12,8 @@
 >
 > Still open (in dependency order): wire `engineClient` into `Desktop` per doc 07
 > behind `NEXUS_ENGINE_URL` (the Phase-2 wiring half of D-10); rebuild Spotlight fully
-> on the primitives with zero visual change; `VideoPlayer` / `ArticleReader` /
-> `SearchResults` info widgets once the engine emits typed payloads; the Assistant
+> on the primitives with zero visual change; `VideoPlayer` / `ArticleReader`
+> info widgets once the engine emits typed payloads; the Assistant
 > app template.
 >
 > Since landed: `SettingsTemplate` (+ `SettingsSection` / `SettingsRow`) with the
@@ -357,7 +357,7 @@ identically.
 | `MediaSurface` | new (P1) | Places any media into a fixed grid cell: `fit: 'cover' \| 'contain'`, letterbox on `--surface` with the dot texture, caption slot, SourceBadge slot, fullscreen hook |
 | `VideoPlayer` | new (P2) | HTML5 `<video>` inside the WebView2 shell with ASCII controls: play/pause glyph, AsciiMeter scrubber, mono timecode; no autoplay, poster frame, volume via the P2 Slider |
 | `ArticleReader` | new (P2) | Readable typographic view of `fetch_article` output (headings / paragraphs / lists) in the Text/Bubble scale, evidence-ref markers (C9), fullscreen-native |
-| `SearchResults` | new (P2) | Ranked result rows (glyph + title + source meta) from `search_web`; opens ArticleReader in fullscreen |
+| `SearchResults` | Implemented (#25) | Open **search results** on the desktop for offline web, image and video fixtures. Ask the shell agent **search for desktop layouts** to render a fixture search response. Selecting a source opens the Browser reader. Live engine delivery follows in INT-2. |
 | `SourceBadge` | new (P1) | Attribution/citation chip: domain or evidence ref, mono Label |
 | `MediaStates` | new (P1) | Loading (mono skeleton + AsciiSpinner), error (`x` + retry chip), empty — every media surface uses these |
 | `useMediaLifecycle` | new (P1) | Lazy decode via IntersectionObserver; **pauses video and releases large media when the instance is minimized or offscreen** (keep-alive divs stay mounted, so media must sleep) |
