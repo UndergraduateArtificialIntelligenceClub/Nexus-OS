@@ -11,6 +11,7 @@ from lxml import html
 from search.errors import RetrievalError
 from search.models import SearchErrorCode, SearchWebToolRequest, SearchWebToolResponse, WebSearchResult
 from search.network import public_url
+from search.providers.pagination import RankedPages
 
 
 class BrowserSearchAdapter(Protocol):
@@ -25,7 +26,7 @@ def is_google_access_challenge(url: str) -> bool:
     )
 
 
-def parse_results(body: bytes, final_url: str, limit: int) -> list[WebSearchResult]:
+def parse_results(body: bytes, final_url: str, limit: int | None) -> list[WebSearchResult]:
     try:
         tree = html.fromstring(body, parser=html.HTMLParser(no_network=True, encoding="utf-8"))
     except (ValueError, html.etree.ParserError):
@@ -85,19 +86,28 @@ class GoogleSearchAdapter:
     def __init__(self, renderer, *, enabled: bool = False):
         self.renderer = renderer
         self.enabled = enabled
+        self.pages = RankedPages("google", "start")
 
     async def search(self, request: SearchWebToolRequest) -> SearchWebToolResponse:
         if not self.enabled:
             raise RetrievalError(SearchErrorCode.SEARCH_BLOCKED, "Live Google search is disabled pending authorized access.")
         started = monotonic()
-        url = "https://www.google.com/search?" + urlencode({"q": request.query, "num": request.limit, "hl": "en", "safe": "active"})
-        try:
-            page = await self.renderer.render(url)
-        except RetrievalError as exc:
-            if exc.detail.code == SearchErrorCode.PAGE_BLOCKED:
-                raise RetrievalError(SearchErrorCode.SEARCH_BLOCKED, "Search engine blocked access.") from None
-            raise
-        results = parse_results(page.body, page.final_url, request.limit)
-        return SearchWebToolResponse(request_id=uuid4().hex, query=request.query, results=results,
+        async def fetch(params):
+            query = {"q": request.query, "num": request.limit, "hl": "en", "safe": "active", **params}
+            url = "https://www.google.com/search?" + urlencode(query)
+            try:
+                page = await self.renderer.render(url)
+            except RetrievalError as exc:
+                if exc.detail.code == SearchErrorCode.PAGE_BLOCKED:
+                    raise RetrievalError(SearchErrorCode.SEARCH_BLOCKED, "Search engine blocked access.") from None
+                raise
+            rows = parse_results(page.body, page.final_url, limit=None)
+            tree = html.fromstring(page.body)
+            links = tree.xpath('//a[@id="pnnext"]/@href')
+            offset = parse_qs(urlsplit(links[0]).query).get("start", [""])[0] if links else ""
+            return rows, {"start": offset} if offset else {}
+
+        page = await self.pages.page((request.query,), request.limit, request.cursor, fetch)
+        return SearchWebToolResponse(request_id=uuid4().hex, query=request.query, results=list(page.results),
                                      warnings=[], duration_ms=int((monotonic() - started) * 1000),
-                                     page={"has_more": False})
+                                     page={"has_more": page.has_more, "next_cursor": page.next_cursor})

@@ -81,6 +81,16 @@ describe('engineClient', () => {
     expect(socket.sent[0].data).toMatchObject({ command_id: 'cmd_2', ok: false })
   })
 
+  it('sends nothing when observe-only, so a second socket never answers ui.command', async () => {
+    const onEvent = vi.fn()
+    const { client, socket } = setup({ observeOnly: true, onEvent })
+    socket.receive({ type: 'ui.command', session_id: SESSION, run_id: 'r1', ts: 'now', data: { command_id: 'cmd_3', action: 'open_app', app_id: null, data: {} } })
+    expect(client.pushWmState({ apps: [], focused_app_id: null })).toBe(false)
+    await Promise.resolve()
+    expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'ui.command' }))
+    expect(socket.sent).toEqual([])
+  })
+
   it('surfaces REST errors with the shared error shape', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error: { code: 'CONFLICT', message: 'nope', details: {} } }), { status: 409 }))
     const { client } = setup({ fetchImpl })
@@ -123,6 +133,20 @@ describe('engineClient', () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ error }), { status: 404 }))
     const { client } = setup({ fetchImpl })
     await expect(client.setToolApproval('nope', true)).rejects.toMatchObject({ status: 404, error })
+  })
+
+  it('posts a roster verb to the per-agent command surface (#57)', async () => {
+    const fetchImpl = vi.fn(async () => new Response(
+      JSON.stringify({ verb: 'pause', agent_id: 'supervisor:r1', run: { run_id: 'r1', status: 'running' } }),
+      { status: 202 },
+    ))
+    const { client } = setup({ fetchImpl })
+    await expect(client.agentCommand('supervisor:r1', 'pause')).resolves.toMatchObject({
+      verb: 'pause', agent_id: 'supervisor:r1', run: { run_id: 'r1' },
+    })
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('http://127.0.0.1:8000/api/v1/agents/supervisor%3Ar1/pause')
+    expect(init.method).toBe('POST')
   })
 
   it('re-sends the last wm.state after reconnecting', () => {

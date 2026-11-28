@@ -1,6 +1,8 @@
 // Every app the shell can open. Add an app here and the grid, agent and tray pick it up.
 
-import { BrowserApp } from '@/internal-apps/browser/frontend/src/App'
+import { AgentsManagerApp } from '@/internal-apps/agents-manager/frontend/src/App'
+import { DesktopBrowser } from '@/internal-apps/browser/frontend/src/DesktopBrowser'
+import { DesktopResults } from '@/internal-apps/search-results/DesktopResults'
 import { CalcApp } from '@/internal-apps/calc/frontend/src/App'
 import { CalendarApp } from '@/internal-apps/calendar/frontend/src/App'
 import { ClockApp } from '@/internal-apps/clock/frontend/src/App'
@@ -12,11 +14,23 @@ import { SystemMonitorApp } from '@/internal-apps/system-monitor/frontend/src/Ap
 import { TerminalApp } from '@/internal-apps/terminal/frontend/src/App'
 import { TimerApp } from '@/internal-apps/timer/frontend/src/App'
 import { ToolsApp } from '@/internal-apps/tools/frontend/src/App'
+import { ReaderApp } from '@/internal-apps/reader/frontend/src/App'
+import { VideoApp } from '@/internal-apps/video/frontend/src/App'
 import { WmApp } from '@/internal-apps/wm/frontend/src/App'
 import { SIZE_ORDER, type Size } from '@/wm/layout'
 import type { AppDef } from './types'
 
 export const APPS = {
+  agents: {
+    label: 'agents',
+    glyph: '[@]',
+    sizes: ['2x1', '2x2', '4x2'],
+    defaultSize: '2x2',
+    aliases: ['agents', 'agent manager', 'agent roster', 'roster', 'duties'],
+    fullscreen: true,
+    phase: 'mvp',
+    component: AgentsManagerApp,
+  },
   clock: {
     label: 'clock',
     glyph: '(:)',
@@ -87,6 +101,16 @@ export const APPS = {
     phase: 'mvp',
     component: GalleryApp,
   },
+  'search-results': {
+    label: 'search results',
+    glyph: '[?]',
+    sizes: ['1x1', '2x1', '2x2', '4x2'],
+    defaultSize: '2x2',
+    aliases: ['search results', 'results'],
+    fullscreen: true,
+    phase: 'mvp',
+    component: DesktopResults,
+  },
   browser: {
     label: 'browser',
     glyph: '(~)',
@@ -95,7 +119,29 @@ export const APPS = {
     aliases: ['browser', 'web', 'search', 'browse'],
     fullscreen: true,
     phase: 'mvp',
-    component: BrowserApp,
+    component: DesktopBrowser,
+  },
+  video: {
+    label: 'video',
+    glyph: '(>)',
+    sizes: ['1x1', '2x1', '2x2', '4x2'],
+    defaultSize: '2x2',
+    // Not "watch": that's the clock's.
+    aliases: ['video', 'player', 'movie', 'clip'],
+    fullscreen: true,
+    phase: 'mvp',
+    component: VideoApp,
+  },
+  reader: {
+    label: 'reader',
+    glyph: '[r]',
+    sizes: ['1x2', '2x2', '4x2'],
+    defaultSize: '2x2',
+    // Not bare "read": it would catch "read my notes".
+    aliases: ['reader', 'article', 'reading'],
+    fullscreen: true,
+    phase: 'mvp',
+    component: ReaderApp,
   },
   wm: {
     label: 'windows',

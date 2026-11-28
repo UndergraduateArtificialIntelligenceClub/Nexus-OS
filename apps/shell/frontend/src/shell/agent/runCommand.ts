@@ -20,6 +20,8 @@ export interface CommandContext {
 
 export function runCommand(text: string, ctx: CommandContext): Reply {
   const { desktop } = ctx
+  const search = /^(?:please\s+)?search (?:the )?(?:web (?:for )?|for )(.+)$/i.exec(text.trim())
+  if (search) return { text: desktop.startBrowserSearch(search[1]) }
   const cmd = parseCommand(text)
   switch (cmd.type) {
     case 'open':

@@ -186,7 +186,8 @@ def test_static_outcome_matches_registry_defaults(policy: Policy):
     registry = ToolRegistry()
     outcomes = {entry.tool_id: policy.static_outcome(entry) for entry in registry.all_entries()}
     auto = {tool for tool, outcome in outcomes.items() if outcome == DecisionOutcome.auto_approve}
-    assert auto == {"system_diagnostics", "file_search", "memory_lookup", "document_read"}
+    assert auto == {"system_diagnostics", "file_search", "memory_lookup", "document_read",
+                    "weather_report", "web_search_ddg"}
     for entry in registry.all_entries():
         assert policy.base_requires_approval(entry) == (entry.tool_id not in auto)
 
