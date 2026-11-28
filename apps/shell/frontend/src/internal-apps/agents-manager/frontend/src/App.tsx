@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { AppProps } from '@/apps/types'
+import { useSharedRosterSource } from '@/shell/agent/rosterContext'
 import type {
   AgentCommandVerb,
   AgentStateName,
@@ -82,8 +83,11 @@ interface InterruptPanelState {
 }
 
 export function AgentsManagerApp(props: AppProps) {
-  const [source] = useState(defaultRosterSource)
-  return <AgentsManager {...props} source={source} />
+  // The shell owns one source so the orb and the roster see the same rows.
+  // An isolated widget (tests) still creates its own.
+  const shared = useSharedRosterSource()
+  const [own] = useState(defaultRosterSource)
+  return <AgentsManager {...props} source={shared ?? own} />
 }
 
 export interface AgentsManagerProps extends AppProps {

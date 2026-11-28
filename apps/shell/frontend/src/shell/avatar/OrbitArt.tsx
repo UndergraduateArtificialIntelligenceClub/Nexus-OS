@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useTheme } from '@/theme'
 import type { AgentStatus } from '../agent/agentStore'
+import type { RosterDressing } from '../events/bus'
 import { startOrbit, type OrbitHandle, type OrbitState, type RampStop } from './orbitEngine'
 
 /** The canvas square: wider than the 72px hit area so the orb can breathe past it. */
 export const ORB_SIZE = 176
 /** Idle this long and the orb dissolves into the dot field until something wakes it. */
 const DORMANT_AFTER_MS = 24_000
+/** Static states (reduced motion or roster error) change with a short opacity fade. */
+const FADE_MS = 160
 
 type LiveState = Exclude<OrbitState, 'dormant'>
 
@@ -16,6 +19,13 @@ const STATE: Record<AgentStatus, LiveState> = {
   thinking: 'thinking',
   speaking: 'speaking',
   error: 'error',
+}
+
+/** Roster dressing reuses the existing presets; it never adds another orb. */
+function liveState(status: AgentStatus, roster: RosterDressing): LiveState {
+  if (status === 'error' || roster === 'error') return 'error'
+  if (roster === 'working') return 'thinking'
+  return STATE[status]
 }
 
 type RGB = [number, number, number]
@@ -71,6 +81,8 @@ function readRamps(canvas: HTMLCanvasElement): { accent: RampStop[]; ink: RampSt
 export interface OrbitArtProps {
   status: AgentStatus
   reduced: boolean
+  /** Roster aggregate; quiet leaves the conversation in charge of the presets. */
+  dressing?: RosterDressing
 }
 
 /**
@@ -78,13 +90,18 @@ export interface OrbitArtProps {
  * 24s of idle it dissolves outward into the dot field, and any status change,
  * pointer-down or focus on the avatar wakes it again.
  */
-export function OrbitArt({ status, reduced }: OrbitArtProps) {
+export function OrbitArt({ status, reduced, dressing = 'quiet' }: OrbitArtProps) {
   const { theme } = useTheme()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const orbRef = useRef<OrbitHandle | null>(null)
-  const liveRef = useRef<LiveState>('idle')
+  const liveRef = useRef<LiveState>(liveState(status, dressing))
+  const dressingRef = useRef<RosterDressing>(dressing)
+  const stateKeyRef = useRef<string | null>(null)
   const dormantRef = useRef(false)
   const timerRef = useRef(0)
+  // Error is a still/fade state even without a reduced-motion preference.
+  // Working and quiet keep their normal motion.
+  const still = reduced || liveState(status, dressing) === 'error'
 
   const dissolve = useCallback(() => {
     dormantRef.current = true
@@ -93,47 +110,66 @@ export function OrbitArt({ status, reduced }: OrbitArtProps) {
     canvasRef.current?.setAttribute('data-dormant', '')
   }, [])
 
-  /** Cancel the dissolve and (if dissolved) re-form at the current status. */
-  const wake = useCallback(() => {
+  /** Only a quiet, idle orb is allowed to dissolve; a dressed one stays visible. */
+  const scheduleDissolve = useCallback(() => {
     window.clearTimeout(timerRef.current)
+    if (liveRef.current === 'idle' && dressingRef.current === 'quiet') {
+      timerRef.current = window.setTimeout(dissolve, DORMANT_AFTER_MS)
+    }
+  }, [dissolve])
+
+  /** Cancel the dissolve and (if dissolved) re-form at the current state. */
+  const wake = useCallback(() => {
     dormantRef.current = false
     canvasRef.current?.removeAttribute('data-dormant')
     orbRef.current?.setState(liveRef.current)
-    timerRef.current = window.setTimeout(dissolve, DORMANT_AFTER_MS)
-  }, [dissolve])
+    scheduleDissolve()
+  }, [scheduleDissolve])
 
   // Build the orb. Rebuilt when the theme changes: the ramps read the CSS tokens.
   useEffect(() => {
-    liveRef.current = STATE[status]
+    dressingRef.current = dressing
+    liveRef.current = liveState(status, dressing)
     const canvas = canvasRef.current
     canvas?.removeAttribute('data-dormant') // rebuilt: start awake
     if (!canvas || !canvas.getContext('2d')) return // test DOM: no painting, stay decorative
     const ramps = readRamps(canvas)
     const orb = startOrbit(canvas, {
       fontSize: 9,
-      state: STATE[status],
-      reduced,
+      state: liveState(status, dressing),
+      reduced: still,
       accent: ramps.accent,
       ink: ramps.ink,
     })
     orbRef.current = orb
     dormantRef.current = false
-    timerRef.current = window.setTimeout(dissolve, DORMANT_AFTER_MS)
+    scheduleDissolve()
     return () => {
       window.clearTimeout(timerRef.current)
       orbRef.current = null
       orb.dispose()
     }
-    // `status` is read once at mount; later changes go through setState below.
+    // `status` and `dressing` are read once at mount; later changes go through setState below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [theme, reduced, dissolve])
+  }, [theme, still, scheduleDissolve])
 
-  // A status change is activity: clear the dissolve and show the new state.
+  // A status or aggregate change is activity: clear the dissolve, show the state.
   useEffect(() => {
-    liveRef.current = STATE[status]
+    const key = liveState(status, dressing)
+    const changed = stateKeyRef.current !== null && stateKeyRef.current !== key
+    stateKeyRef.current = key
+    dressingRef.current = dressing
+    liveRef.current = liveState(status, dressing)
     wake()
+    if (still && changed) {
+      // Fade the new still frame in; never fade to blank.
+      canvasRef.current?.animate([{ opacity: 0.35 }, { opacity: 1 }], {
+        duration: FADE_MS,
+        easing: 'ease-out',
+      })
+    }
     return () => window.clearTimeout(timerRef.current)
-  }, [status, wake])
+  }, [status, dressing, still, wake])
 
   // Pointer-down, focus or merely resting the pointer on the avatar wakes it too.
   useEffect(() => {
