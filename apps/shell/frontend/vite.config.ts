@@ -2,6 +2,11 @@ import { fileURLToPath, URL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 
+const engineTarget = new URL(process.env.VITE_NEXUS_ENGINE_URL || 'http://127.0.0.1:8000')
+if (engineTarget.protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(engineTarget.hostname)) {
+  throw new Error('The retrieval proxy requires a loopback HTTP engine URL.')
+}
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -14,16 +19,16 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: process.env.VITE_BROWSER_RETRIEVAL === '1' ? {
+    proxy: {
       '^/api/v1/agent/runs(?:$|/[0-9a-f-]{36}(?:/(?:resume|cancel))?$)': {
-        target: 'http://127.0.0.1:8019',
+        target: engineTarget.origin,
         bypass(req, res) {
           const host = req.headers.host
           const sameOrigin = req.method === 'GET'
             ? req.headers['sec-fetch-site'] === 'same-origin'
             : req.method === 'POST' && req.headers.origin === `http://${host}`
               && req.headers['content-type'] === 'application/json'
-          if (host?.split(':')[0] !== '127.0.0.1' || !sameOrigin) {
+          if (!['127.0.0.1', 'localhost'].includes(host?.split(':')[0] ?? '') || !sameOrigin) {
             res.statusCode = 403
             res.end()
             return false
@@ -31,12 +36,12 @@ export default defineConfig({
         },
       },
       '^/api/v1/web/(search|browse)$': {
-        target: 'http://127.0.0.1:8019',
+        target: engineTarget.origin,
         headers: { Authorization: `Bearer ${process.env.NEXUS_API_TOKEN ?? ''}` },
         bypass(req, res) {
           // Only the same-origin local preview can use the credentialed proxy.
           if (req.method !== 'POST' || req.headers.origin !== `http://${req.headers.host}`
-              || req.headers.host?.split(':')[0] !== '127.0.0.1'
+              || !['127.0.0.1', 'localhost'].includes(req.headers.host?.split(':')[0] ?? '')
               || req.headers['content-type'] !== 'application/json') {
             res.statusCode = 403
             res.end()
@@ -44,7 +49,7 @@ export default defineConfig({
           }
         },
       },
-    } : undefined,
+    },
   },
   test: {
     include: ['src/**/*.test.{ts,tsx}'],

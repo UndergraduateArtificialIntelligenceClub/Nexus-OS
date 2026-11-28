@@ -14,6 +14,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .manage(DesktopStateCache::default())
         .invoke_handler(tauri::generate_handler![
+            commands::retrieval::web_retrieval,
             commands::window::ipc_dispatch,
             commands::window::sync_desktop_state,
             commands::window::ipc_respond,

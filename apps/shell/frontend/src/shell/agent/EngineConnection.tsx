@@ -1,3 +1,4 @@
+import { searchPageFromResponse } from '@/internal-apps/search-results/agentResponse'
 import { useEffect, type RefObject } from 'react'
 import { useDesktop } from '@/wm/desktopStore'
 import { useAgent } from './agentStore'
@@ -19,6 +20,10 @@ export function EngineConnection({ handle }: { handle: RefObject<EngineClient | 
             agent.engineState(event.data.state)
             break
           case 'run.response':
+            if (event.data.widgets.some(widget => widget.kind === 'search')) {
+              const page = searchPageFromResponse(event.data)
+              desktop.startBrowserSearch(page.query, page)
+            }
             agent.say(event.data.speech)
             break
           case 'run.error':

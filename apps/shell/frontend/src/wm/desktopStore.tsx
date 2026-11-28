@@ -1,3 +1,4 @@
+import type { SearchPayload } from '@/internal-apps/browser/frontend/src/source'
 // Desktop state: which apps are open, where they sit on the grid, and how they're shown.
 // Every command returns a short reply the agent can say back to the user.
 //
@@ -31,7 +32,7 @@ export interface AppInstance extends Placement {
 export interface DesktopState {
   /** Transient source content; only placements are saved to localStorage. */
   searchResults?: ResultSet
-  browserSearch?: { query: string }
+  browserSearch?: { query: string; page?: SearchPayload }
   searchReader?: SearchResult
   instances: AppInstance[]
   focusedId: string | null
@@ -333,12 +334,12 @@ export function createDesktopStore(initial: DesktopState) {
   }
 
   return {
-    startBrowserSearch(query: string) {
+    startBrowserSearch(query: string, page?: SearchPayload) {
       const reply = open('browser')
       const browser = find('browser')
       if (!browser || browser.mode === 'minimized') return reply
       if (browser.mode !== 'fullscreen') exitFullscreen()
-      set({ ...state, searchReader: undefined, browserSearch: { query } })
+      set({ ...state, searchReader: undefined, browserSearch: { query, page } })
       return 'Searching the web.'
     },
     consumeBrowserSearch() {

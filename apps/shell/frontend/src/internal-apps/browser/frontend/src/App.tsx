@@ -9,9 +9,9 @@ import { fixtureSource, type BrowserSource, type ReadPayload, type SearchPayload
 import './browser.css'
 
 const browserSource =
-  import.meta.env.DEV && import.meta.env.VITE_BROWSER_RETRIEVAL === '1'
-    ? retrievalSource
-    : fixtureSource
+  import.meta.env.MODE === 'test' || import.meta.env.VITE_BROWSER_RETRIEVAL === '0'
+    ? fixtureSource
+    : retrievalSource
 
 const DEFAULT_LIMIT = 5
 
@@ -32,8 +32,8 @@ interface SearchSession {
 }
 
 interface AgentOrigin {
-  pendingSearch?: { query: string }
-  consumeSearch?: () => { query: string } | undefined
+  pendingSearch?: { query: string; page?: SearchPayload }
+  consumeSearch?: () => { query: string; page?: SearchPayload } | undefined
 }
 
 type WorkspaceProps = AgentOrigin & {
@@ -83,7 +83,7 @@ export function BrowserWorkspace({
     }
   }, [])
 
-  async function load(term: string, count: number, next?: string, agent = false) {
+  async function load(term: string, count: number, next?: string, agent = false, received?: SearchPayload) {
     const version = ++sequence.current
     const isCurrent = () => mounted.current && sequence.current === version
 
@@ -98,10 +98,10 @@ export function BrowserWorkspace({
     }
 
     try {
-      const page =
+      const page = received ?? (
         agent && !next && source === retrievalSource
           ? await agentSearch(term, isCurrent)
-          : await source.search(term, count, next)
+          : await source.search(term, count, next))
 
       if (!isCurrent()) return
 
@@ -142,7 +142,7 @@ export function BrowserWorkspace({
     if (request) {
       setQuery(request.query)
       setLimit(DEFAULT_LIMIT)
-      void load(request.query, DEFAULT_LIMIT, undefined, true)
+      void load(request.query, DEFAULT_LIMIT, undefined, true, request.page)
     }
   }, [pendingSearch, consumeSearch])
 
