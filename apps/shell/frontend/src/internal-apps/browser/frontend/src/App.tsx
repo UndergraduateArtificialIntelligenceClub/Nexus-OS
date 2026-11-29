@@ -1,3 +1,4 @@
+import { SearchHit } from '@/internal-apps/search-results/SearchHit'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { showInWidget } from '@/apps/mediaInbox'
@@ -243,17 +244,10 @@ export function BrowserWorkspace({
               {error && <p role="alert" className="bw-message">{error}</p>}
 
               <ol className="bw-list" ref={resultsList}>
-                {hits.map((hit, index) => (
+                {hits.map(hit => (
                   <li key={hit.url}>
-                    <button type="button" title={hit.url} onClick={() => void read(hit)}>
-                      <span className="bw-rank">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="bw-hit">
-                        <small>{hit.source}</small>
-                        <strong>{hit.title}</strong>
-                        {hit.snippet && <span>{hit.snippet}</span>}
-                      </span>
-                      <span aria-hidden="true">↗</span>
-                    </button>
+                    <SearchHit title={hit.title} url={hit.url} source={hit.source}
+                      snippet={hit.snippet} onOpen={() => void read(hit)} />
                   </li>
                 ))}
               </ol>
