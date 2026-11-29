@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEve
 import { useReducedMotion } from '@/theme'
 import { FLING, MOVE, project, rubberband, useSprings } from '@/ui'
 import { useAgent } from '../agent/agentStore'
+import type { RosterDressing } from '../events/bus'
 import { ANCHOR_CELL, anchorLabel, anchorPoint, nearestAnchor, neighborAnchor, safeBounds } from '../agent/anchors'
 import { AgentBubble } from './AgentBubble'
 import { AvatarArt } from './AvatarArt'
@@ -40,7 +41,14 @@ interface Drag {
  * The agent's body. Click it to ask; drag or flick it and it carries its momentum to the
  * resting spot it was thrown toward. Arrow keys move it between spots too.
  */
-export function AgentAvatar({ onOpen }: { onOpen: (origin: HTMLElement) => void }) {
+export interface AgentAvatarProps {
+  onOpen: (origin: HTMLElement) => void
+  /** #56: a dressed orb points at the roster instead of opening Spotlight. */
+  onRoster?: () => void
+  dressing?: RosterDressing
+}
+
+export function AgentAvatar({ onOpen, onRoster, dressing = 'quiet' }: AgentAvatarProps) {
   const { state, store } = useAgent()
   const reduced = useReducedMotion()
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -164,13 +172,16 @@ export function AgentAvatar({ onOpen }: { onOpen: (origin: HTMLElement) => void 
       className="nx-agent"
       data-anchor={state.anchor}
       data-status={state.status}
+      data-dressing={dressing}
       data-h={col === 0 ? 'start' : col === 2 ? 'end' : 'mid'}
       data-v={row === 2 ? 'above' : 'below'}
     >
       <button
         type="button"
         className="nx-avatar"
-        aria-label={`Nexus, ${anchorLabel(state.anchor)}. Click to ask; arrow keys move it.`}
+        aria-label={dressing === 'quiet'
+          ? `Nexus, ${anchorLabel(state.anchor)}. Click to ask; arrow keys move it.`
+          : `Nexus, ${anchorLabel(state.anchor)}. Agents need attention. Click to open the roster.`}
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -181,11 +192,12 @@ export function AgentAvatar({ onOpen }: { onOpen: (origin: HTMLElement) => void 
             swallowClick.current = false
             return
           }
-          onOpen(e.currentTarget)
+          if (dressing !== 'quiet' && onRoster) onRoster()
+          else onOpen(e.currentTarget)
         }}
         onKeyDown={onKeyDown}
       >
-        <AvatarArt status={state.status} reduced={reduced} />
+        <AvatarArt status={state.status} reduced={reduced} dressing={dressing} />
       </button>
       <AgentBubble reply={state.reply} replyId={state.replyId} error={state.replyError} reduced={reduced} />
     </div>

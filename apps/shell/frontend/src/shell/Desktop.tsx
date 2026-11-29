@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ThemeProvider, useReducedMotion, useTheme } from '@/theme'
+import { defaultRosterSource } from '@/internal-apps/agents-manager/frontend/src/roster'
 import { DesktopProvider, useDesktop } from '@/wm/desktopStore'
 import { AgentProvider, useAgent, type AgentRun } from './agent/agentStore'
 import { anchorPoint } from './agent/anchors'
 import { EngineConnection } from './agent/EngineConnection'
 import type { EngineClient } from './agent/engineClient'
+import { RosterSourceProvider } from './agent/rosterContext'
+import { subscribeRosterAggregate, type RosterAggregate, type RosterDressing } from './events/bus'
 import { runCommand } from './agent/runCommand'
 import { AgentAvatar, AVATAR_SIZE } from './avatar/AgentAvatar'
 import { Dock } from './chrome/Dock'
@@ -32,6 +35,13 @@ function AgentLayer() {
   const { store: desktop } = useDesktop()
   const [dockSummon, setDockSummon] = useState(0)
 
+  // One roster for the whole shell: the orb reads its aggregate and the widget
+  // reads its rows, so there is no second socket behind a minimized window.
+  const roster = useMemo(() => defaultRosterSource(), [])
+  const [aggregate, setAggregate] = useState<RosterAggregate | null>(null)
+  useEffect(() => subscribeRosterAggregate(setAggregate), [])
+  useEffect(() => roster.start(), [roster])
+
   const engine = useRef<EngineClient | null>(null)
   const run: AgentRun = (text, agent, source) => {
     if (engine.current?.isConnected()) {
@@ -49,7 +59,13 @@ function AgentLayer() {
   return (
     <AgentProvider run={run}>
       <EngineConnection handle={engine} />
-      <DesktopScreen dockSummon={dockSummon} summonDock={() => setDockSummon((n) => n + 1)} />
+      <RosterSourceProvider source={roster}>
+        <DesktopScreen
+          dockSummon={dockSummon}
+          summonDock={() => setDockSummon((n) => n + 1)}
+          dressing={aggregate?.dressing ?? 'quiet'}
+        />
+      </RosterSourceProvider>
     </AgentProvider>
   )
 }
@@ -59,7 +75,13 @@ interface SpotlightState {
   origin: HTMLElement | null
 }
 
-function DesktopScreen({ dockSummon, summonDock }: { dockSummon: number; summonDock: () => void }) {
+interface DesktopScreenProps {
+  dockSummon: number
+  summonDock: () => void
+  dressing: RosterDressing
+}
+
+function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps) {
   const { theme, setTheme } = useTheme()
   const { state: desk, store: desktop } = useDesktop()
   const { state: agentState, store: agent } = useAgent()
@@ -76,6 +98,14 @@ function DesktopScreen({ dockSummon, summonDock }: { dockSummon: number; summonD
     setSpot({ open: true, origin: origin ?? document.querySelector<HTMLElement>('[data-spotlight-origin]') })
   }, [])
   const closeSpotlight = useCallback(() => setSpot((s) => ({ ...s, open: false })), [])
+  // #56: a dressed orb points at the roster. First click opens/focuses it;
+  // later clicks toggle the documented fullscreen view, returning to its cell.
+  const openRoster = useCallback(() => {
+    const roster = desk.instances.find((i) => i.appId === 'agents')
+    if (!roster) return desktop.open('agents')
+    if (roster.mode === 'fullscreen') return desktop.exitFullscreen()
+    return desktop.fullscreen('agents')
+  }, [desk.instances, desktop])
 
   // Desktop-wide keys. Layers that handle a key themselves (Spotlight, the dock, the
   // avatar picker) stop it before it reaches here.
@@ -119,14 +149,14 @@ function DesktopScreen({ dockSummon, summonDock }: { dockSummon: number; summonD
       data-focus={agentState.anchor === 'center' || undefined}
       data-avatar={agentState.anchor}
     >
-      <DotField theme={theme} reduced={reduced} soul={soul} />
+      <DotField theme={theme} reduced={reduced} soul={soul} dressing={dressing} />
       <MenuBar onAsk={openSpotlight} onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
       <main className="nx-stage" inert={spot.open || undefined}>
         <WidgetGrid />
       </main>
       <FullscreenHost />
       <InstanceHost />
-      <AgentAvatar onOpen={openSpotlight} />
+      <AgentAvatar onOpen={openSpotlight} onRoster={openRoster} dressing={dressing} />
       <Dock suppressed={spot.open} summon={dockSummon} onApps={openSpotlight} />
       <Spotlight open={spot.open} origin={spot.origin} onClose={closeSpotlight} />
     </div>
