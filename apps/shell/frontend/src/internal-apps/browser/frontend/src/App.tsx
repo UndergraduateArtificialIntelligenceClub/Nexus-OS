@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { showInWidget } from '@/apps/mediaInbox'
 import type { AppProps } from '@/apps/types'
-import { ArticleReader, Button, IconButton, Input, Label, MediaStates, MediaSurface, Panel, SearchField, Text, VideoPlayer, useDesktopCommands } from '@/ui'
+import { ArticleReader, Button, IconButton, Label, MediaStates, MediaSurface, Panel, SearchField, Text, VideoPlayer, useDesktopCommands } from '@/ui'
 import { agentSearch } from './agentSearch'
 import { retrievalSource } from './retrievalSource'
 import { fixtureSource, type BrowserSource, type ReadPayload, type SearchPayload } from './source'
@@ -13,8 +13,6 @@ const browserSource =
   import.meta.env.MODE === 'test' || import.meta.env.VITE_BROWSER_RETRIEVAL === '0'
     ? fixtureSource
     : retrievalSource
-
-const DEFAULT_LIMIT = 5
 
 type Hit = SearchPayload['results'][number]
 
@@ -28,7 +26,6 @@ interface OpenReader {
 
 interface SearchSession {
   query: string
-  limit: number
   agent: boolean
 }
 
@@ -64,7 +61,6 @@ export function BrowserWorkspace({
 }: WorkspaceProps) {
   const commands = useDesktopCommands()
   const [query, setQuery] = useState('')
-  const [limit, setLimit] = useState(DEFAULT_LIMIT)
   const [session, setSession] = useState<SearchSession | null>(null)
   const [hits, setHits] = useState<Hit[]>([])
   const [cursor, setCursor] = useState<string>()
@@ -84,7 +80,7 @@ export function BrowserWorkspace({
     }
   }, [])
 
-  async function load(term: string, count: number, next?: string, agent = false, received?: SearchPayload) {
+  async function load(term: string, next?: string, agent = false, received?: SearchPayload) {
     const version = ++sequence.current
     const isCurrent = () => mounted.current && sequence.current === version
 
@@ -92,7 +88,7 @@ export function BrowserWorkspace({
     setError('')
 
     if (!next) {
-      setSession({ query: term, limit: count, agent })
+      setSession({ query: term, agent })
       setHits([])
       setCursor(undefined)
       setNotice('')
@@ -102,7 +98,7 @@ export function BrowserWorkspace({
       const page = received ?? (
         agent && !next && source === retrievalSource
           ? await agentSearch(term, isCurrent)
-          : await source.search(term, count, next))
+          : await source.search(term, undefined, next))
 
       if (!isCurrent()) return
 
@@ -142,15 +138,14 @@ export function BrowserWorkspace({
     const request = pendingSearch && consumeSearch?.()
     if (request) {
       setQuery(request.query)
-      setLimit(DEFAULT_LIMIT)
-      void load(request.query, DEFAULT_LIMIT, undefined, true, request.page)
+      void load(request.query, undefined, true, request.page)
     }
   }, [pendingSearch, consumeSearch])
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const term = query.trim()
-    if (term) void load(term, limit)
+    if (term) void load(term)
   }
 
   function closeResults() {
@@ -191,20 +186,6 @@ export function BrowserWorkspace({
           onChange={event => setQuery(event.currentTarget.value)}
           className="w-browser-field"
         />
-        <label className="bw-count-label">
-          <Label>Count</Label>
-          <Input
-            className="bw-count"
-            type="number"
-            aria-label="Results per page"
-            title="Results per page"
-            min={1}
-            max={10}
-            required
-            value={limit || ''}
-            onChange={event => setLimit(Number(event.currentTarget.value))}
-          />
-        </label>
         <Button variant="action" type="submit">Search</Button>
       </form>
     )
@@ -259,9 +240,9 @@ export function BrowserWorkspace({
                 <Button
                   variant="action"
                   disabled={busy || (!cursor && !error)}
-                  onClick={() => void load(session.query, session.limit, cursor, session.agent)}
+                  onClick={() => void load(session.query, cursor, session.agent)}
                 >
-                  {busy ? 'Loading…' : error ? 'Retry search' : cursor ? `Next ${session.limit} results` : 'End of results'}
+                  {busy ? 'Loading…' : error ? 'Retry search' : cursor ? 'More results' : 'End of results'}
                 </Button>
               </footer>
             </Panel>

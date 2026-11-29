@@ -6,7 +6,7 @@
   gap: var(--s-sm);
 }
 
-.w-browser-bar, .bw-count-label, .bw-chrome, .bw-footer {
+.w-browser-bar, .bw-chrome, .bw-footer {
   display: flex;
   align-items: center;
   gap: var(--s-sm);
@@ -36,8 +36,6 @@
 }
 .bw-chrome { border-bottom: 1px solid var(--line); }
 .bw-chrome .nx-label { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bw-count-label { gap: var(--s-xs); }
-.bw-count.nx-input { width: 3em; border-bottom: 1px solid var(--line); text-align: center; }
 .bw-result-head, .bw-reader-body { padding: var(--s-lg) var(--s-card); }
 .bw-result-head h2, .bw-reader-body h2 {
   margin: 0 0 var(--s-md);
