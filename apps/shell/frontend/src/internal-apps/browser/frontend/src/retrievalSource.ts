@@ -1,7 +1,9 @@
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import type { FetchPageToolResponse, SearchWebToolResponse } from '@/types/search'
 import type { BrowserSource } from './source'
 
 async function post<T>(path: string, body: object): Promise<T> {
+  if (isTauri()) return invoke<T>('web_retrieval', { route: path, body })
   const response = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

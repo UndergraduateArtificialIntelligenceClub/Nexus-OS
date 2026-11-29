@@ -36,7 +36,7 @@ from schemas.contracts import (
     TaskPacket,
 )
 
-_WEB_SEARCH = re.compile(r"(?:please\s+)?search (?:the )?web (?:for )?(.+)", re.I | re.S)
+_WEB_SEARCH = re.compile(r"(?:please\s+)?search (?:(?:the )?web (?:for )?|for )(.+)", re.I | re.S)
 _PAGE_FETCH = re.compile(r"(?:please\s+)?(?:fetch|read) (?:the )?page (https?://\S+)", re.I)
 _REPORT_VERB = re.compile(r"\b(report|summary|write-up|writeup|document)\b", re.IGNORECASE)
 _RESEARCH_VERB = re.compile(r"\b(research|investigate|find out|compare)\b", re.IGNORECASE)

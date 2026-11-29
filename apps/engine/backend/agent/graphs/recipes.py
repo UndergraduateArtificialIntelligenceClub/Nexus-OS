@@ -44,6 +44,16 @@ def match_recipe(user_input: str, settings: Any) -> Optional[RecipeMatch]:
             target_refs=["engine:local"],
         )
 
+    if re.fullmatch(r"(?:please )?tidy(?: (?:the )?(?:desk|desktop|grid))?[.!]?", user_input.strip(), re.I):
+        return RecipeMatch("tidy_desktop", "tidy_desktop", "Tidy the desktop grid",
+                           target_refs=["engine:desktop"])
+    action = re.fullmatch(r"(?:please )?(close|fullscreen) ([\w-]+)[.!]?", user_input.strip(), re.I)
+    if action:
+        verb, app = (value.lower() for value in action.groups())
+        tool = f"{verb}_application"
+        known = {name.strip().lower() for name in settings.app_targets.split(",")}
+        return RecipeMatch(tool, tool, f"{verb} {app}", {"application_id": app}, [f"app:{app}"],
+                           None if app in known else f"Which application should I {verb}?")
     opened = _OPEN.search(user_input)
     if opened:
         app = opened.group("app").lower()

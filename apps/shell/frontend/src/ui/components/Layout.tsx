@@ -6,6 +6,7 @@ import { Label } from './Text'
 // window chrome — a Panel never positions, sizes or decorates itself beyond the card.
 
 export interface PanelProps {
+  'aria-label'?: string
   label?: ReactNode
   /** Removes the padding for edge-to-edge content. */
   flush?: boolean
@@ -15,9 +16,9 @@ export interface PanelProps {
 }
 
 /** A solid card surface: paper, 1px rule, card radius, card shadow. Never glass. */
-export function Panel({ label, flush, className, children, style }: PanelProps) {
+export function Panel({ label, flush, className, children, style, 'aria-label': ariaLabel }: PanelProps) {
   return (
-    <section className={cx('nx-panel', flush && 'nx-panel--flush', className)} style={style}>
+    <section aria-label={ariaLabel} className={cx('nx-panel', flush && 'nx-panel--flush', className)} style={style}>
       {label != null && (
         <header className="nx-panel-label">
           <Label>{label}</Label>

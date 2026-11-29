@@ -1,3 +1,4 @@
+import { SpotlightVoice } from './SpotlightVoice'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { APP_IDS, getApp, type AppId } from '@/apps/registry'
 import { useReducedMotion } from '@/theme'
@@ -184,6 +185,10 @@ function SpotlightBody({ onClose }: { onClose: Close }) {
         />
       </label>
 
+      <SpotlightVoice submit={text => {
+        onClose()
+        agent.ask(text, 'voice')
+      }} />
       <ul ref={listRef} id={listId} className="nx-spotlight-list" role="listbox" aria-label="Results">
         {sections.map((s) => (
           <li key={s.title} role="presentation">

@@ -28,12 +28,8 @@ export function MenuBar({ onAsk, onToggleTheme }: MenuBarProps) {
         <AgentStatus status={state.status} className="nx-menubar-status" />
       </div>
       <div className="nx-menubar-group">
-        {/* Voice and the engine aren't connected yet; say so instead of faking it. */}
-        <span className="nx-menubar-item" title="Voice input isn't connected yet">
-          mic off
-        </span>
-        <span className="nx-menubar-item" title="The local keyword agent is answering; the engine isn't connected yet">
-          engine local
+        <span className="nx-menubar-item" role="status">
+          engine {state.online ? 'online' : 'offline'}
         </span>
         <button
           type="button"
