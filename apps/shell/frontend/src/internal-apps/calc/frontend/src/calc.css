@@ -65,6 +65,25 @@
   column-gap: var(--s-xs);
 }
 
+/* Fullscreen: the stage is huge — center a capped keypad so keys stay keys,
+   not stretched slabs, and give the display room to breathe. */
+.w-calc[data-view='full'] .w-calc-body {
+  max-width: 560px;
+  width: 100%;
+  margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.w-calc[data-view='full'] .w-calc-pad {
+  grid-template-rows: repeat(5, minmax(0, 64px));
+  align-content: center;
+}
+
+.w-calc[data-view='full'] .w-calc-expr {
+  font-size: clamp(28px, 6vmin, 64px);
+}
+
 .w-calc-key {
   min-height: 0;
   padding: 0;

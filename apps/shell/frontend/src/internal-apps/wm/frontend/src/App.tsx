@@ -8,7 +8,7 @@ import './wm.css'
 // its controls — resize, fullscreen, minimize, close — driven through the same
 // store commands the agent uses, via the UI seam.
 
-export function WmApp({ size }: AppProps) {
+export function WmApp({ size, mode }: AppProps) {
   const commands = useDesktopCommands()
   const instances = useDesktopInstances()
 
@@ -20,9 +20,10 @@ export function WmApp({ size }: AppProps) {
     )
   }
 
-  const roomy = size !== '2x1'
+  // Fullscreen always gets the roomy layout, whatever the instance's cell size.
+  const roomy = size !== '2x1' || mode === 'fullscreen'
   return (
-    <div className="w-wm">
+    <div className="w-wm" data-view={mode === 'fullscreen' ? 'full' : undefined}>
       <ul className="w-wm-list">
         {instances.map((it) => (
           <Row key={it.id} id={it.appId} size={it.size} mode={it.mode} roomy={roomy} commands={commands} />

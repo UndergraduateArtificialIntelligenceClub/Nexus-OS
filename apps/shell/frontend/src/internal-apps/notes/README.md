@@ -1,22 +1,26 @@
 # Notes Internal App
 
 ## Purpose
-One plain-text note, mountable on the NEXUS desktop canvas. The note is written
-through the shared storage seam in `apps/shell/frontend/src/storage`, so it
-survives a relaunch: a file under AppData inside Tauri, localStorage in the
-browser fallback.
+Many named plain-text notes, mountable on the NEXUS desktop canvas. Notes are
+written through the shared storage seam in `apps/shell/frontend/src/storage`,
+so they survive a relaunch: files under AppData inside Tauri, localStorage in
+the browser fallback. The compact title header switches documents.
 
 ## Tech Stack
 - React 19 + TypeScript + Vite
 - `@/storage` (`KeyValueStorage`; Tauri fs, localStorage, memory backends)
 
 ## Persistence
-- Storage key `notes`; Tauri keeps it at `$APPDATA/storage/notes.txt`.
+- Storage keys `notes/<name>` (`notes/scratchpad`, `notes/meeting`, ...); Tauri
+  keeps each at `$APPDATA/storage/notes/<name>.txt`.
 - Edits save on a 500 ms debounce; a pending save is flushed when the widget
-  closes. A failed write is reported honestly (`couldn't save`).
-- On first run the old `nexus-notes` localStorage key is adopted, written to the
-  new store, and removed.
-- The footer shows the save state plus word and character counts.
+  closes **and** when switching documents, so it always lands on the document
+  it belongs to. A failed write is reported honestly (`couldn't save`).
+- On first run the old single-note formats are adopted: the `notes` storage key
+  and the pre-storage `nexus-notes` localStorage key seed `notes/scratchpad`,
+  then are removed.
+- The footer shows the save state plus word and character counts; the header
+  popover lists documents, creates new ones, and deletes the current one.
 
 ## Folder Layout
 ```
