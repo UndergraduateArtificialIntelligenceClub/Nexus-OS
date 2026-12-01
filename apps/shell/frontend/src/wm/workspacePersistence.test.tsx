@@ -368,3 +368,74 @@ describe('DesktopProvider', () => {
     expect(appIds(latest!)).toEqual(appIds(defaultDesktop()))
   })
 })
+
+describe('sync status reporting', () => {
+  it('reports synced when launch restores from the DB', async () => {
+    const engine = fakeEngine({ default: SEEDED })
+    const statuses: string[] = []
+    const store = createDesktopStore(defaultDesktop())
+    const sync = createWorkspaceSync(store, {
+      backend: engine.backend,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+
+    await sync.start()
+    expect(statuses).toEqual(['synced'])
+    sync.dispose()
+  })
+
+  it('reports offline when the engine is unreachable, then synced on a later push', async () => {
+    vi.useFakeTimers()
+    const bad = offline()
+    const statuses: string[] = []
+    const store = createDesktopStore(defaultDesktop())
+    const sync = createWorkspaceSync(store, {
+      backend: bad,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+
+    await sync.start()
+    expect(statuses).toEqual(['offline'])
+
+    // A user change pends, the debounced push fails, still offline...
+    store.open('clock')
+    expect(statuses.at(-1)).toBe('pending')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(statuses.at(-1)).toBe('offline')
+    sync.dispose()
+
+    // ...and a later push through a reachable engine syncs.
+    const good = fakeEngine()
+    const sync2 = createWorkspaceSync(store, {
+      backend: good.backend,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+    store.open('calc')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(statuses.at(-1)).toBe('synced')
+    sync2.dispose()
+  })
+
+  it('reports pending the moment the user touches the desk', async () => {
+    vi.useFakeTimers()
+    const engine = fakeEngine()
+    const statuses: string[] = []
+    const store = createDesktopStore(defaultDesktop())
+    const sync = createWorkspaceSync(store, {
+      backend: engine.backend,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+
+    await sync.start()
+    expect(statuses).toEqual(['synced'])
+    store.open('clock')
+    expect(statuses).toEqual(['synced', 'pending'])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(statuses.at(-1)).toBe('synced')
+    sync.dispose()
+  })
+})

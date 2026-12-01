@@ -177,9 +177,11 @@ describe('fullscreen', () => {
     expect(store.find('browser')!.mode).toBe('fullscreen')
   })
 
-  it('declines for apps without a fullscreen view', () => {
+  it('accepts any app: the whole registry has fullscreen views', () => {
     const store = createDesktopStore(defaultDesktop())
-    expect(store.fullscreen('monitor')).toContain("doesn't have a fullscreen view")
+    const reply = store.fullscreen('monitor')
+    expect(reply).toBe('system is fullscreen.')
+    expect(store.find('monitor')!.mode).toBe('fullscreen')
   })
 })
 
