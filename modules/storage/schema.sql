@@ -187,3 +187,12 @@ CREATE TABLE IF NOT EXISTS tool_policy_overrides (
   require_approval INTEGER NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- User settings overrides set from the shell's Settings app (GET/PUT
+-- /api/v1/settings). Only keys the user actually changed are stored; values
+-- are JSON-encoded and re-applied over the env defaults on every boot.
+CREATE TABLE IF NOT EXISTS engine_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
