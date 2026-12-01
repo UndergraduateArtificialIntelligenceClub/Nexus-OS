@@ -1,9 +1,87 @@
 /* Settings widget. Layout comes from SettingsTemplate; this file only tunes the
-   theme picker. Tokens only — the frame is the shell's. */
+   theme picker and the engine/retrieval fields. Tokens only — the frame is the shell's. */
 
 /* In a wide row the three themes sit side by side; in a 1x1 they stack (the
    RadioGroup default) so each one keeps a full-width target. */
 .nx-setting .w-settings-themes {
   flex-direction: row;
   flex-wrap: wrap;
+}
+
+/* Engine and retrieval fields: a bounded line so a long URL cannot push the
+   row's control column wider than the pane. */
+.w-settings-field {
+  width: 16em;
+  max-width: 100%;
+}
+
+/* Path + picker share one line. */
+.w-settings-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  max-width: 100%;
+}
+
+/* Honest state words (connected/offline, synced/offline). */
+.w-settings-state {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-3);
+}
+
+.w-settings-state[data-on] {
+  color: var(--ink);
+}
+
+.w-settings-expand {
+  align-self: flex-start;
+  margin-top: var(--s-xs);
+}
+
+.w-settings-spaces {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+  width: 100%;
+}
+
+.w-settings-space-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+}
+
+.w-settings-space-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+  padding: 2px var(--s-xs);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+
+.w-settings-space-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-settings-space-remove {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-family: var(--mono);
+  padding: 0 4px;
+}
+
+.w-settings-space-remove:hover {
+  color: var(--accent);
 }

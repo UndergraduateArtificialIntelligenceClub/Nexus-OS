@@ -1,4 +1,6 @@
 import { SearchHit } from '@/internal-apps/search-results/SearchHit'
+import { isTauri } from '@tauri-apps/api/core'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { showInWidget } from '@/apps/mediaInbox'
@@ -291,7 +293,17 @@ export function BrowserWorkspace({
                     </div>
 
                     {/^https?:\/\//i.test(hit.url) && (
-                      <a className="bw-original" href={hit.url} target="_blank" rel="noopener noreferrer">
+                      <a
+                        className="bw-original"
+                        href={hit.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(event) => {
+                          if (!isTauri()) return
+                          event.preventDefault()
+                          void openUrl(hit.url)
+                        }}
+                      >
                         Open original ↗
                       </a>
                     )}
