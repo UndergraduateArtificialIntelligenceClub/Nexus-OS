@@ -1,8 +1,72 @@
 // Fixed widget grid. Widgets never move freely: the system places them in cells.
 // Cells have a 160px design box; fitGrid stretches them to fill the window.
+//
+// The desk's density — how many cells it has — is a user setting (Settings →
+// desk & storage → grid). Roomy keeps the original 6×4 (bigger widgets);
+// cozy and dense add cells so each widget takes less room. COLS and ROWS are
+// live bindings: every reader below uses the CURRENT density, so the packing
+// engine, bounds checks and persistence all follow the setting. sanitizeDesktop
+// re-packs a desk whose saved grid no longer fits, and DesktopProvider tidies
+// on every density change.
 
-export const COLS = 6
-export const ROWS = 4
+export type GridDensity = 'roomy' | 'cozy' | 'dense'
+
+/** The cells each density offers. Roomy is the milestone 6×4 contract. */
+export const GRID_DENSITIES: ReadonlyArray<{ id: GridDensity; label: string; cols: number; rows: number }> = [
+  { id: 'roomy', label: 'roomy (6×4)', cols: 6, rows: 4 },
+  { id: 'cozy', label: 'cozy (8×5)', cols: 8, rows: 5 },
+  { id: 'dense', label: 'dense (10×6)', cols: 10, rows: 6 },
+]
+
+const DENSITY_KEY = 'nexus-grid'
+
+function savedDensity(): GridDensity {
+  try {
+    const v = localStorage.getItem(DENSITY_KEY)
+    return v === 'cozy' || v === 'dense' ? v : 'roomy'
+  } catch {
+    return 'roomy'
+  }
+}
+
+let density: GridDensity = savedDensity()
+const cellsOf = (d: GridDensity) => GRID_DENSITIES.find((g) => g.id === d)!
+
+export let COLS = cellsOf(density).cols
+export let ROWS = cellsOf(density).rows
+
+export function gridDensity(): GridDensity {
+  return density
+}
+
+/** The current grid's dimensions as a readable label, e.g. `6 × 4`. */
+export function gridLabel(): string {
+  return `${COLS} × ${ROWS}`
+}
+
+const densityListeners = new Set<() => void>()
+
+export function subscribeGridDensity(listener: () => void): () => void {
+  densityListeners.add(listener)
+  return () => densityListeners.delete(listener)
+}
+
+export function setGridDensity(next: GridDensity): void {
+  if (next === density) return
+  density = next
+  const cells = cellsOf(next)
+  COLS = cells.cols
+  ROWS = cells.rows
+  try {
+    // Roomy is the default: an absent key means "roomy", like the theme.
+    if (next === 'roomy') localStorage.removeItem(DENSITY_KEY)
+    else localStorage.setItem(DENSITY_KEY, next)
+  } catch {
+    /* storage unavailable; the choice lasts for this visit only */
+  }
+  for (const listener of densityListeners) listener()
+}
+
 export const CELL = 160
 export const GAP = 16
 
@@ -35,15 +99,17 @@ export const span = (cells: number, cell = CELL) => cells * cell + (cells - 1) *
 /** Logical pixel offset of a cell index. */
 export const offset = (index: number, cell = CELL) => index * (cell + GAP)
 
-/** The design board: every cell at its 160px design box. */
+/** The design board: every cell at its 160px design box (at module load). */
 export const GRID_W = span(COLS)
 export const GRID_H = span(ROWS)
 
 /** Zoom bounds for the whole board. */
 export const MIN_SCALE = 0.3
-export const MAX_SCALE = 1.35
-/** How far a cell may grow past its design box along one axis. */
-export const MAX_CELL_STRETCH = 1.5
+export const MAX_SCALE = 1.8
+/** How far a cell may grow past its design box along one axis. Big enough that
+ *  the board fills the stage on large and ultrawide windows instead of leaving
+ *  bands of margin on every side. */
+export const MAX_CELL_STRETCH = 2.6
 
 /** How the board sits in a stage: a zoom, plus each axis's logical cell size. */
 export interface GridGeometry {
@@ -60,7 +126,8 @@ export interface GridGeometry {
  */
 export function fitGrid(width: number, height: number): GridGeometry {
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
-  const scale = clamp(Math.min(width / GRID_W, height / GRID_H), MIN_SCALE, MAX_SCALE)
+  // Live spans: the design board follows the current density.
+  const scale = clamp(Math.min(width / span(COLS), height / span(ROWS)), MIN_SCALE, MAX_SCALE)
   const stretch = (room: number, cells: number) =>
     clamp((room / scale - (cells - 1) * GAP) / cells, CELL, CELL * MAX_CELL_STRETCH)
   return { scale, cellW: stretch(width, COLS), cellH: stretch(height, ROWS) }

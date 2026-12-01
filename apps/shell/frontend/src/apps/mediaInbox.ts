@@ -15,18 +15,37 @@ import type { WidgetPayload } from '@/types/agentEvents'
 
 export type VideoPayload = Extract<WidgetPayload, { kind: 'video' }>
 export type ArticlePayload = Extract<WidgetPayload, { kind: 'article' }>
-export type InboxKind = 'video' | 'article'
-type PayloadOf<K extends InboxKind> = K extends 'video' ? VideoPayload : ArticlePayload
+export type ImagePayload = Extract<WidgetPayload, { kind: 'image' }>
+export interface DocumentPayload {
+  kind: 'document'
+  title: string
+  src: string
+  path: string
+  docType: string
+  canOpen?: boolean
+}
+export type AnyMediaPayload = VideoPayload | ArticlePayload | ImagePayload | DocumentPayload
+export type ReaderSlot = 'article' | 'image' | 'document'
+export type InboxKind = 'video' | 'article' | 'image' | 'document'
+type PayloadOf<K extends InboxKind> = K extends 'video'
+  ? VideoPayload
+  : K extends 'image'
+    ? ImagePayload
+    : K extends 'document'
+      ? DocumentPayload
+      : ArticlePayload
 
 interface InboxState {
   video: VideoPayload | null
   article: ArticlePayload | null
+  image: ImagePayload | null
 }
 
 export const INBOX_KEY = 'nexus-media-v1'
+const DOC_KEY = 'nexus-media-doc-v1'
 
 /** The widget that shows each kind. */
-export const WIDGET_FOR = { video: 'video', article: 'reader' } as const
+export const WIDGET_FOR = { video: 'video', article: 'reader', image: 'reader', document: 'reader' } as const
 
 const isString = (v: unknown): v is string => typeof v === 'string'
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null
@@ -52,24 +71,51 @@ function asArticle(v: unknown): ArticlePayload | null {
   return v as ArticlePayload
 }
 
+function asImage(v: unknown): ImagePayload | null {
+  if (!isObject(v) || v.kind !== 'image' || !isString(v.src)) return null
+  if ((v.alt !== undefined && !isString(v.alt)) || (v.source !== undefined && !isString(v.source))) return null
+  return v as ImagePayload
+}
+
+function asDocument(v: unknown): DocumentPayload | null {
+  if (!isObject(v) || v.kind !== 'document' || !isString(v.title) || !isString(v.src) || !isString(v.path) || !isString(v.docType)) {
+    return null
+  }
+  if (v.canOpen !== undefined && typeof v.canOpen !== 'boolean') return null
+  return v as unknown as DocumentPayload
+}
+
 /** Reads the saved inbox. Anything malformed reads as empty, never as a crash. */
 export function loadInbox(): InboxState {
   try {
     const raw = localStorage.getItem(INBOX_KEY)
     const saved: unknown = raw ? JSON.parse(raw) : null
-    if (!isObject(saved)) return { video: null, article: null }
-    return { video: asVideo(saved.video), article: asArticle(saved.article) }
+    if (!isObject(saved)) return { video: null, article: null, image: null }
+    return { video: asVideo(saved.video), article: asArticle(saved.article), image: asImage(saved.image) }
   } catch {
-    return { video: null, article: null }
+    return { video: null, article: null, image: null }
+  }
+}
+
+function loadDocument(): DocumentPayload | null {
+  try {
+    const raw = localStorage.getItem(DOC_KEY)
+    return raw ? asDocument(JSON.parse(raw)) : null
+  } catch {
+    return null
   }
 }
 
 let state: InboxState = loadInbox()
+let docState: DocumentPayload | null = loadDocument()
+let activeReader: ReaderSlot = state.article ? 'article' : state.image ? 'image' : docState ? 'document' : 'article'
 const listeners = new Set<() => void>()
 
 function save() {
   try {
     localStorage.setItem(INBOX_KEY, JSON.stringify(state))
+    if (docState) localStorage.setItem(DOC_KEY, JSON.stringify(docState))
+    else localStorage.removeItem(DOC_KEY)
   } catch {
     // Storage full or unavailable: the widget still shows it for this session.
   }
@@ -80,14 +126,30 @@ function emit() {
 }
 
 /** Puts a payload in its slot, replacing what was there. */
-export function putMedia(payload: VideoPayload | ArticlePayload) {
-  state = payload.kind === 'video' ? { ...state, video: payload } : { ...state, article: payload }
+export function putMedia(payload: AnyMediaPayload) {
+  if (payload.kind === 'video') {
+    state = { ...state, video: payload }
+  } else if (payload.kind === 'image') {
+    state = { ...state, image: payload }
+    activeReader = 'image'
+  } else if (payload.kind === 'document') {
+    docState = payload
+    activeReader = 'document'
+  } else {
+    state = { ...state, article: payload }
+    activeReader = 'article'
+  }
   save()
   emit()
 }
 
 export function getMedia<K extends InboxKind>(kind: K): PayloadOf<K> | null {
-  return state[kind] as PayloadOf<K> | null
+  if (kind === 'document') return docState as PayloadOf<K> | null
+  return state[kind as keyof InboxState] as PayloadOf<K> | null
+}
+
+export function getActiveReader(): ReaderSlot {
+  return activeReader
 }
 
 export function subscribeMedia(listener: () => void): () => void {
@@ -100,13 +162,17 @@ export function useMedia<K extends InboxKind>(kind: K): PayloadOf<K> | null {
   return useSyncExternalStore(subscribeMedia, () => getMedia(kind))
 }
 
+export function useActiveReader(): ReaderSlot {
+  return useSyncExternalStore(subscribeMedia, getActiveReader)
+}
+
 /**
  * The one entry point: show this payload in its widget. Opens the widget (or
  * brings it back from the dock) and answers with the desk's reply string. A
  * full desk gets the widget at a smaller size it declares before it gets a no;
  * either way the payload is kept, so it's there once room is made.
  */
-export function showInWidget(payload: VideoPayload | ArticlePayload, commands: Pick<DesktopCommands, 'open'>): string {
+export function showInWidget(payload: AnyMediaPayload, commands: Pick<DesktopCommands, 'open'>): string {
   putMedia(payload)
   const id = WIDGET_FOR[payload.kind]
   const first = commands.open(id)
@@ -123,5 +189,7 @@ export function showInWidget(payload: VideoPayload | ArticlePayload, commands: P
 /** Tests only: start over from whatever storage holds now. */
 export function resetInboxForTests() {
   state = loadInbox()
+  docState = loadDocument()
+  activeReader = state.article ? 'article' : state.image ? 'image' : docState ? 'document' : 'article'
   emit()
 }

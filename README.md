@@ -147,7 +147,7 @@ nexus-os/
 | `modules/window-state` | Shared `WindowState` abstraction | TS |
 | `modules/storage` | SQLite schema, migrations, session cache | SQL |
 | `modules/vision` | MediaPipe landmark/gesture pipeline | MediaPipe Tasks Vision |
-| `modules/config` | env loading, feature flags | dotenv |
+| `modules/config` | env loading, feature flags | dotenv (loader lives in each runtime; engine settings via `NEXUS_*` vars + `GET/PUT /api/v1/settings`) |
 | `modules/search` | Search & Discover contracts, JSON Schema, and examples | Pydantic + JSON Schema + TypeScript |
 
 ---

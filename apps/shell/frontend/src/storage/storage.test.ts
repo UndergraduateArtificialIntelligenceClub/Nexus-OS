@@ -33,6 +33,28 @@ describe('memoryStorage', () => {
     await expect(store.write('../secret', 'x')).rejects.toThrow(/invalid storage key/)
     await expect(store.read('Notes')).rejects.toThrow(/invalid storage key/)
   })
+
+  it('keeps nested keys and lists them with a prefix', async () => {
+    const store = memoryStorage()
+    await store.write('notes/scratchpad', 'one')
+    await store.write('notes/meeting', 'two')
+    await store.write('desk/state', 'three')
+
+    expect(await store.read('notes/meeting')).toBe('two')
+    expect(await store.list()).toEqual(['desk/state', 'notes/meeting', 'notes/scratchpad'])
+    expect(await store.list('notes/')).toEqual(['notes/meeting', 'notes/scratchpad'])
+    expect(await store.list('notes/scratchpad')).toEqual(['notes/scratchpad'])
+    expect(await store.list('missing/')).toEqual([])
+  })
+
+  it('rejects traversal and malformed nested keys', async () => {
+    const store = memoryStorage()
+    await expect(store.write('notes/../secret', 'x')).rejects.toThrow(/invalid storage key/)
+    await expect(store.write('notes/./here', 'x')).rejects.toThrow(/invalid storage key/)
+    await expect(store.write('notes//double', 'x')).rejects.toThrow(/invalid storage key/)
+    await expect(store.write('notes/', 'x')).rejects.toThrow(/invalid storage key/)
+    await expect(store.read('/absolute')).rejects.toThrow(/invalid storage key/)
+  })
 })
 
 describe('localStorageBackend', () => {
@@ -44,6 +66,16 @@ describe('localStorageBackend', () => {
 
     await store.remove('notes')
     expect(await store.read('notes')).toBeNull()
+  })
+
+  it('lists namespaced keys only, nested included', async () => {
+    const store = localStorageBackend()
+    window.localStorage.setItem('unrelated', 'not ours')
+    await store.write('notes/scratchpad', 'one')
+    await store.write('notes/meeting', 'two')
+
+    expect(await store.list()).toEqual(['notes/meeting', 'notes/scratchpad'])
+    expect(await store.list('notes/scratch')).toEqual(['notes/scratchpad'])
   })
 })
 
@@ -71,6 +103,11 @@ describe('tauriStorage', () => {
         calls.push(`remove:${path}`)
         files.delete(path)
       },
+      async list(dir) {
+        calls.push(`list:${dir}`)
+        // Mirror the real walk: only paths that live under `dir`.
+        return [...files.keys()].filter((path) => path.startsWith(`${dir}/`))
+      },
     }
     return { fs, files, calls }
   }
@@ -93,6 +130,16 @@ describe('tauriStorage', () => {
     expect(await store.read('notes')).toBe('remember this')
   })
 
+  it('creates nested folders for nested keys', async () => {
+    const { fs, files, calls } = fakeFiles()
+    const store = tauriStorage(fs)
+
+    await store.write('notes/scratchpad', 'first doc')
+    expect(files.get('storage/notes/scratchpad.txt')).toBe('first doc')
+    expect(calls).toEqual(['mkdir:storage/notes', 'write:storage/notes/scratchpad.txt'])
+    expect(await store.read('notes/scratchpad')).toBe('first doc')
+  })
+
   it('removes only an existing file', async () => {
     const { fs, calls } = fakeFiles({ 'storage/notes.txt': 'old' })
     const store = tauriStorage(fs)
@@ -100,6 +147,28 @@ describe('tauriStorage', () => {
     await store.remove('notes')
     expect(calls).toEqual(['exists:storage/notes.txt', 'remove:storage/notes.txt'])
     expect(await store.read('notes')).toBeNull()
+  })
+
+  it('lists stored keys, newest sort by name, through the fake walk', async () => {
+    const { fs } = fakeFiles({
+      'storage/notes/scratchpad.txt': 'one',
+      'storage/notes/meeting.txt': 'two',
+      'storage/desk-state.txt': 'three',
+    })
+    const store = tauriStorage(fs)
+
+    expect(await store.list()).toEqual(['desk-state', 'notes/meeting', 'notes/scratchpad'])
+    expect(await store.list('notes/')).toEqual(['notes/meeting', 'notes/scratchpad'])
+  })
+
+  it('reports an empty list before the storage folder exists', async () => {
+    const { fs } = fakeFiles()
+    // The real readDir throws when the folder is missing; mirror that.
+    fs.list = async () => {
+      throw new Error('no such directory')
+    }
+    const store = tauriStorage(fs)
+    expect(await store.list()).toEqual([])
   })
 })
 

@@ -3,20 +3,21 @@ import type { AppProps } from '@/apps/types'
 import type { Size } from '@/wm/layout'
 import './clock.css'
 
-export type ClockSize = 'small' | 'medium' | 'large'
+export type ClockSize = 'small' | 'medium' | 'large' | 'full'
 
 /** Preset footprint of each size in desktop grid cells (columns x rows). */
 export const CLOCK_GRID_SIZES: Record<ClockSize, { w: number; h: number }> = {
   small: { w: 1, h: 1 },
   medium: { w: 2, h: 1 },
   large: { w: 2, h: 2 },
+  full: { w: 4, h: 2 },
 }
 
 const CLOCK_SIZE: Partial<Record<Size, ClockSize>> = { '1x1': 'small', '2x1': 'medium', '2x2': 'large' }
 
 /** Shell entry point: maps the grid size to a clock layout. */
-export function ClockApp({ size }: AppProps) {
-  return <ClockWidget size={CLOCK_SIZE[size] ?? 'large'} />
+export function ClockApp({ size, mode }: AppProps) {
+  return <ClockWidget size={mode === 'fullscreen' ? 'full' : (CLOCK_SIZE[size] ?? 'large')} />
 }
 
 interface ClockWidgetProps {
@@ -54,7 +55,7 @@ export function ClockWidget({ size, hour12, showSeconds = false }: ClockWidgetPr
   return (
     <div ref={ref} className={`nexus-clock nexus-clock--${activeSize}`}>
       <time className="nexus-clock-face" dateTime={now.toISOString()} aria-label={`${time} ${period}, ${date}`}>
-        {activeSize === 'large' && <AnalogFace now={now} />}
+        {(activeSize === 'large' || activeSize === 'full') && <AnalogFace now={now} />}
         <span className="nexus-clock-time" aria-hidden="true">
           {time}
           {period && <span className="nexus-clock-period">{period}</span>}

@@ -13,5 +13,7 @@ it('acknowledges the actual desktop after each native action', () => {
   expect(apply('tidy', null).ok).toBe(true)
   expect(apply('close_app', 'browser').wmState?.apps).toEqual([])
   expect(apply('open_app', 'unknown').ok).toBe(false)
-  expect(apply('fullscreen', 'clock').ok).toBe(false)
+  // Every registered app has a fullscreen view now; unknown apps still refuse.
+  expect(apply('fullscreen', 'clock').ok).toBe(true)
+  expect(apply('fullscreen', 'unknown').ok).toBe(false)
 })

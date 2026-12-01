@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { getApp, type AppId } from '@/apps/registry'
 import {
   COLS,
@@ -8,10 +8,12 @@ import {
   SIZE_ORDER,
   fitGrid,
   fits,
+  gridDensity,
   intersecting,
   offset,
   snapToCell,
   span,
+  subscribeGridDensity,
   type GridGeometry,
   type Size,
   type Slot,
@@ -422,13 +424,19 @@ function stageRoom() {
 // every card trail the edge, so it pauses until the resize settles.
 const RESIZE_SETTLE = 150
 
-/** Fits the grid to the window: zoom plus stretched cells (see fitGrid), live on resize. */
+/** Fits the grid to the window: zoom plus stretched cells (see fitGrid), live on
+ *  resize and on density changes. */
 function useGridGeometry() {
+  const density = useSyncExternalStore(subscribeGridDensity, gridDensity)
   const [geo, setGeo] = useState<GridGeometry>(() => {
     const { width, height } = stageRoom()
     return fitGrid(width, height)
   })
   const [resizing, setResizing] = useState(false)
+  useEffect(() => {
+    const { width, height } = stageRoom()
+    setGeo(fitGrid(width, height))
+  }, [density])
   useEffect(() => {
     let settle: ReturnType<typeof setTimeout> | undefined
     const onResize = () => {

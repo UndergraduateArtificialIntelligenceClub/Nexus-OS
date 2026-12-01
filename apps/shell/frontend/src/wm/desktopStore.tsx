@@ -12,7 +12,21 @@ import { getApp, isAppId, nearestSize, type AppId } from '@/apps/registry'
 import type { ResultSet } from '@/internal-apps/search-results/fixtures'
 import type { SearchResult } from '@/types/search'
 import type { AppMode } from '@/apps/types'
-import { COLS, ROWS, SIZE_DIMS, SIZE_ORDER, findSlot, fits, intersecting, isSize, pack, type Placement, type Size, type Slot } from './layout'
+import {
+  COLS,
+  ROWS,
+  SIZE_DIMS,
+  SIZE_ORDER,
+  findSlot,
+  fits,
+  intersecting,
+  isSize,
+  pack,
+  subscribeGridDensity,
+  type Placement,
+  type Size,
+  type Slot,
+} from './layout'
 import {
   createEngineWorkspaceBackend,
   createWorkspaceSync,
@@ -21,6 +35,7 @@ import {
   writeCache,
   type WorkspaceBackend,
 } from './workspacePersistence'
+import { setSyncStatus } from './syncStatus'
 
 export interface AppInstance extends Placement {
   appId: AppId
@@ -447,7 +462,7 @@ export function sanitizeDesktop(raw: unknown): DesktopState | null {
 
 // --- React binding ---
 
-const DesktopContext = createContext<DesktopStore | null>(null)
+export const DesktopContext = createContext<DesktopStore | null>(null)
 
 const defaultBackend = (): WorkspaceBackend | null =>
   // Tests never reach a real engine (a dev engine on :8000 would get their layouts).
@@ -468,7 +483,11 @@ export function DesktopProvider({
 
   useEffect(() => {
     if (!remote) return
-    const sync = createWorkspaceSync(store, { backend: remote, sanitize: sanitizeDesktop })
+    const sync = createWorkspaceSync(store, {
+      backend: remote,
+      sanitize: sanitizeDesktop,
+      onStatus: setSyncStatus,
+    })
     void sync.start()
     const onPageHide = () => void sync.flush({ keepalive: true })
     const onVisibility = () => {
@@ -482,6 +501,10 @@ export function DesktopProvider({
       sync.dispose()
     }
   }, [store, remote])
+
+  // A density change re-shapes the grid; tidy re-packs onto it right away so
+  // nothing is left off-board until the next command.
+  useEffect(() => subscribeGridDensity(() => void store.tidy()), [store])
 
   return <DesktopContext.Provider value={store}>{children}</DesktopContext.Provider>
 }

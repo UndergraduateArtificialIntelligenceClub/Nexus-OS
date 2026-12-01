@@ -54,10 +54,12 @@ class Repositories:
         self.audit = AuditRepository(sm)
         self.workspaces = WorkspaceRepository(sm)
         self.tool_overrides = ToolOverrideRepository(sm)
+        self.settings_overrides = SettingsRepository(sm)
         for repo in (self.sessions, self.requests, self.tasks, self.agent_runs,
                      self.proposals, self.approvals, self.executions,
                      self.memory_proposals, self.memories, self.artifacts,
-                     self.audit, self.workspaces, self.tool_overrides):
+                     self.audit, self.workspaces, self.tool_overrides,
+                     self.settings_overrides):
             repo._repos = self
 
     def audit_event(
@@ -405,6 +407,36 @@ class ToolOverrideRepository(BaseRepository):
 
     def clear(self, tool_id: str) -> None:
         self._exec("DELETE FROM tool_policy_overrides WHERE tool_id = :tid", {"tid": tool_id})
+
+
+class SettingsRepository(BaseRepository):
+    """User settings overrides (``engine_settings``).
+
+    Only keys the user actually changed are stored, JSON-encoded; the engine
+    re-applies them over the env-built defaults on every boot so a restart
+    keeps the user's configuration (mirrors the tool-override pattern).
+    """
+
+    def get_all(self) -> dict[str, Any]:
+        rows = self._fetch_all("SELECT key, value FROM engine_settings")
+        parsed: dict[str, Any] = {}
+        for row in rows:
+            try:
+                parsed[row["key"]] = json.loads(row["value"])
+            except (TypeError, ValueError):
+                continue  # a corrupt row loses to a sane default
+        return parsed
+
+    def set(self, key: str, value: Any) -> None:
+        self._exec(
+            """
+            INSERT INTO engine_settings (key, value, updated_at)
+            VALUES (:key, :value, :ts)
+            ON CONFLICT(key) DO UPDATE SET
+              value = excluded.value, updated_at = excluded.updated_at
+            """,
+            {"key": key, "value": json.dumps(value), "ts": utc_now_iso()},
+        )
 
 
 class MemoryProposalRepository(BaseRepository):

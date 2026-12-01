@@ -47,3 +47,38 @@ it('is denser at 1x1 than at 2x1', () => {
   const { container: large } = renderTimer('2x1')
   expect(large.querySelector('.nx-timer--large')).toBeTruthy()
 })
+
+it('adds duration with the presets when idle', async () => {
+  const user = userEvent.setup()
+  renderTimer()
+  await user.click(screen.getByRole('button', { name: 'add 5m' }))
+  expect(screen.getByLabelText(/10 minutes 00 seconds remaining/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'add 15m' }))
+  expect(screen.getByLabelText(/25 minutes 00 seconds remaining/)).toBeVisible()
+})
+
+it('hides the presets while running', async () => {
+  const user = userEvent.setup()
+  renderTimer()
+  await user.click(screen.getByRole('button', { name: 'start' }))
+  expect(screen.queryByRole('group', { name: 'add time' })).toBeNull()
+})
+
+it('gets the ambient fullscreen layout', () => {
+  render(
+    <DesktopProvider>
+      <TimerApp instanceId="test" size="1x1" mode="fullscreen" />
+    </DesktopProvider>,
+  )
+  expect(document.querySelector('.nx-timer--full')).toBeTruthy()
+})
+
+it('self-corrects a stale running load from the wall-clock deadline', () => {
+  window.localStorage.setItem(
+    'nexus-timer',
+    JSON.stringify({ remainingMs: 4 * 60_000, running: true, endsAt: Date.now() - 1000 }),
+  )
+  renderTimer()
+  expect(screen.getByLabelText('Timer finished')).toBeVisible()
+  window.localStorage.removeItem('nexus-timer')
+})

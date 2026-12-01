@@ -1,29 +1,49 @@
-import type { AppProps } from '@/apps/types'
+import type { AppMode, AppProps } from '@/apps/types'
+import { useSyncExternalStore } from 'react'
+import { COLS, ROWS, gridDensity, subscribeGridDensity } from '@/wm/layout'
+import { useAgent } from '@/shell/agent/agentStore'
 import './terminal.css'
 
 const PROMPT = 'nexus$'
 
-// Placeholder output until the terminal backend exists.
-const SHORT = [`${PROMPT} agent status`, 'engine   ready', `${PROMPT} `]
-const LONG = [`${PROMPT} agent status`, 'engine   ready', 'tools    5 loaded', 'memory   412 notes', '', `${PROMPT} `]
+// The terminal is a controlled diagnostic console (milestone 1): it shows the
+// shell's real session state, never an invented transcript. Rows follow the
+// widget's size; the block fills the card and scrolls once a feed grows it.
 
-export function TerminalApp({ size }: AppProps) {
-  const lines = size === '2x1' ? SHORT : LONG
+interface StatusLine {
+  label: string
+  value: string
+}
+
+export function TerminalApp({ size, mode }: AppProps) {
+  const { state } = useAgent()
+  // Subscribe so a density change re-renders the row count.
+  useSyncExternalStore(subscribeGridDensity, gridDensity)
+
+  const full = mode === 'fullscreen'
+  const status: StatusLine[] = [
+    { label: 'engine', value: state.online ? 'online' : 'offline (local)' },
+    { label: 'agent', value: state.status },
+    { label: 'grid', value: `${COLS}x${ROWS}` },
+    { label: 'session', value: 'connected' },
+  ]
+  // 2x1 keeps the compact three-liner; taller sizes get the full status block.
+  const lines: StatusLine[] = size === '2x1' && !full ? status.slice(0, 2) : status
+
   return (
-    <pre className="w-mono w-term" aria-label="Terminal">
-      {lines.map((line, i) => (
-        <span key={i}>
-          {line.startsWith(PROMPT) ? (
-            <>
-              <span className="w-term-prompt">{PROMPT}</span>
-              {line.slice(PROMPT.length)}
-            </>
-          ) : (
-            line
-          )}
-          {i === lines.length - 1 ? <span className="ascii-caret">_</span> : '\n'}
+    <div className="w-term" data-view={full ? 'full' : undefined}>
+      <pre className="w-mono w-term-out" aria-label="Terminal">
+        {lines.map((line, i) => (
+          <span key={line.label}>
+            <span className="w-term-key">{line.label.padEnd(8, ' ')}</span>
+            {line.value}
+            {'\n'}
+          </span>
+        ))}
+        <span>
+          <span className="w-term-prompt">{PROMPT}</span> <span className="ascii-caret">_</span>
         </span>
-      ))}
-    </pre>
+      </pre>
+    </div>
   )
 }

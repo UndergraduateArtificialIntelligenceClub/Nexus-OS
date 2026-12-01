@@ -197,11 +197,11 @@ processes inherit the retrieval token:
   python apps/engine/backend/launcher.py --port 8000 &
   engine_pid=$!
   trap 'kill "$engine_pid" 2>/dev/null || true' EXIT
-  npm --prefix apps/shell/frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
+  npm --prefix apps/shell/frontend run dev -- --host 127.0.0.1 --port 1420 --strictPort
 )
 ```
 
-Open the shell at `http://127.0.0.1:5173`. **Engine online** means the session
+Open the shell at `http://127.0.0.1:1420`. **Engine online** means the session
 WebSocket is connected. Spotlight sends typed requests and final **Speak request**
 transcripts to the runs API. Speech input requires a browser with Web Speech
 recognition and microphone permission. Engine events update the avatar and
