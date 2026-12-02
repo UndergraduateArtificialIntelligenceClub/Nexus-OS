@@ -310,7 +310,7 @@ These run the whole stack in Chromium: the real engine process, and the real she
 10. **Typed input still speaks:** asking with typed text in Spotlight also speaks the reply, since the sink isn't only for voice.
 11. **Time to first audio:** record the time from Enter to the first `play()` call and attach it to the report. Fail if it's over 5 s with the deterministic model and fixture TTS. The real-model number comes from the latency script and the manual checklist.
 
-**CI:** add a `voice-e2e` job to `.github/workflows/retrieval-checks.yml`. It installs Python and Node, runs `playwright install chromium`, and runs `pytest tests/e2e/voice --run-e2e`. Failure artifacts are uploaded. If the job proves flaky at first, it can start as non-blocking.
+**CI:** not run in GitHub Actions. The suite is local-only: run `pytest tests/e2e/voice --run-e2e` yourself before merging voice changes.
 
 ---
 

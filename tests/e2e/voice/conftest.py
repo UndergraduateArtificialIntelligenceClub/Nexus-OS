@@ -79,13 +79,16 @@ def shell_url(engine_base, tmp_path_factory):
     env = os.environ.copy()
     env["VITE_NEXUS_ENGINE_URL"] = engine_base
     env["VITE_NEXUS_ROSTER"] = "fixture"
-    subprocess.run(["npm", "run", "build"], cwd=SHELL, env=env, check=True, shell=True)
+    # npm/npx are .cmd shims on Windows and need a shell there; on POSIX a list with
+    # shell=True would run bare `npm` and drop the arguments.
+    use_shell = os.name == "nt"
+    subprocess.run(["npm", "run", "build"], cwd=SHELL, env=env, check=True, shell=use_shell)
     port = _free_port()
     preview = subprocess.Popen(
         ["npx", "vite", "preview", "--host", "127.0.0.1", "--port", str(port)],
         cwd=SHELL,
         env=env,
-        shell=True,
+        shell=use_shell,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )

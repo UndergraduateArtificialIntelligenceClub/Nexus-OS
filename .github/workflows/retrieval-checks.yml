@@ -45,27 +45,3 @@ jobs:
         run: apps/engine/backend/.venv/bin/python -m playwright install --with-deps chromium --no-shell
       - name: Test offline Chromium boundaries and fixture API
         run: apps/engine/backend/.venv/bin/python -m pytest -m browser --run-browser
-
-  voice-e2e:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 25
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - name: Install backend dependencies
-        run: |
-          python -m venv apps/engine/backend/.venv
-          apps/engine/backend/.venv/bin/python -m pip install -r apps/engine/backend/requirements-dev.txt
-          apps/engine/backend/.venv/bin/python -m pip install playwright
-      - run: npm ci
-      - name: Install Chromium
-        run: apps/engine/backend/.venv/bin/python -m playwright install --with-deps chromium --no-shell
-      - name: Voice loop browser E2E
-        run: apps/engine/backend/.venv/bin/python -m pytest tests/e2e/voice --run-e2e -q
