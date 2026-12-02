@@ -85,3 +85,74 @@
 .w-settings-space-remove:hover {
   color: var(--accent);
 }
+
+/* Keyboard bindings editor. */
+.w-settings-hint {
+  margin: 0 0 var(--s-xs) 0;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-2);
+}
+
+.w-settings-keyrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-xs);
+}
+
+.w-settings-key-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  flex-wrap: wrap;
+}
+
+.w-settings-change-key {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+  border-radius: var(--radius-chip);
+  padding: 2px var(--s-xs);
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+}
+
+.w-settings-change-key:hover {
+  border-color: var(--ink-2);
+}
+
+.w-settings-change-key kbd {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+
+.w-settings-reset-key {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 4px;
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+}
+
+.w-settings-reset-key:hover {
+  color: var(--ink);
+}
+
+.w-settings-capture {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--accent);
+}
+
+.w-settings-key-error {
+  font-family: var(--mono);
+  font-size: var(--fs-micro);
+  color: var(--ink-3);
+}

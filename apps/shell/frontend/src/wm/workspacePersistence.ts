@@ -15,7 +15,7 @@
  * and pushed.
  */
 
-import type { AppInstance, DesktopState } from './desktopStore'
+import type { AppInstance, DesktopState, PageState } from './desktopStore'
 
 export const WORKSPACE_STORAGE_KEY = 'nexus-desktop-v1'
 export const WORKSPACE_SCHEMA_VERSION = 1
@@ -48,11 +48,23 @@ export function defaultCache(): CacheStorage | null {
 
 /** The state as it should be saved: no instances mid-exit, no `exiting` flags. */
 export function toSaved(state: DesktopState): DesktopState {
+  const stripPage = (page: PageState): PageState => ({
+    instances: page.instances
+      .filter((i) => !i.exiting)
+      .map(({ exiting: _, ...rest }): AppInstance => rest),
+    focusedId: page.focusedId,
+  })
   return {
+    pages: Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, stripPage(p)])),
+    activePageId: state.activePageId,
     instances: state.instances
       .filter((i) => !i.exiting)
       .map(({ exiting: _, ...rest }): AppInstance => rest),
     focusedId: state.focusedId,
+    stickyAppIds: state.stickyAppIds,
+    searchResults: state.searchResults,
+    browserSearch: state.browserSearch,
+    searchReader: state.searchReader,
   }
 }
 

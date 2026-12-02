@@ -25,7 +25,13 @@ beforeEach(() => {
 })
 
 const STORAGE_KEY = 'nexus-desktop-v1'
-const EMPTY: DesktopState = { instances: [], focusedId: null }
+const EMPTY: DesktopState = {
+  pages: { 'desktop-1': { instances: [], focusedId: null } },
+  activePageId: 'desktop-1',
+  instances: [],
+  focusedId: null,
+  stickyAppIds: [],
+}
 
 /** Replies that mean "nothing happened": the desk must be byte-for-byte unchanged. */
 const REFUSAL =
@@ -343,7 +349,13 @@ describe('D. the checker catches broken desks', () => {
     mode: AppInstance['mode'] = 'widget',
   ): AppInstance => ({ id, appId, size, col, row, mode })
   const errorsFor = (instances: AppInstance[], focusedId: string | null = null) =>
-    checkInvariants({ instances, focusedId }).join('\n')
+    checkInvariants({
+      pages: { 'desktop-1': { instances, focusedId } },
+      activePageId: 'desktop-1',
+      instances,
+      focusedId,
+      stickyAppIds: [],
+    }).join('\n')
 
   it('accepts a sound desk', () => {
     expect(checkInvariants(defaultDesktop())).toEqual([])

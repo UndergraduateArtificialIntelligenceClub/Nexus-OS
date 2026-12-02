@@ -2,7 +2,7 @@ import type { ComponentType } from 'react'
 import type { PresetSize, Size } from '@/wm/layout'
 
 /** How an open app is shown. Minimized apps leave the grid but keep running. */
-export type AppMode = 'widget' | 'fullscreen' | 'minimized'
+export type AppMode = 'widget' | 'fullscreen' | 'minimized' | 'floating'
 
 /** Props every app component receives from the shell. */
 export interface AppProps {

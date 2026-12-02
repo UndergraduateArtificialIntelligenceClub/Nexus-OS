@@ -8,7 +8,7 @@ import type { Reply } from './agentStore'
 import { parseCommand } from './parseCommand'
 
 const HELP =
-  'try "show terminal", "make clock small", "minimize notes", "notes fullscreen", "move to top left" or "dark mode".'
+  'try "show terminal", "focus left", "float notes", "grow clock", "center browser", "reset size timer", "minimize notes", "notes fullscreen", "move to top left" or "dark mode".'
 
 export interface CommandContext {
   desktop: DesktopStore
@@ -38,6 +38,31 @@ export function runCommand(text: string, ctx: CommandContext): Reply {
       return { text: desktop.fullscreen(cmd.appId) }
     case 'exitFullscreen':
       return { text: desktop.exitFullscreen() }
+    case 'focus':
+      return { text: desktop.focusByDirection(cmd.dir) }
+    case 'focusNext':
+      return { text: desktop.focusNext() }
+    case 'focusPrev':
+      return { text: desktop.focusPrev() }
+    case 'toggleFloating':
+      return { text: desktop.toggleFloating(cmd.appId) }
+    case 'grow':
+      return { text: desktop.grow(cmd.appId) }
+    case 'shrink':
+      return { text: desktop.shrink(cmd.appId) }
+    case 'center':
+      return { text: desktop.center(cmd.appId) }
+    case 'resetSize':
+      return { text: desktop.resetSize(cmd.appId) }
+    case 'closeFocused': {
+      const it = desktop.findFocused()
+      if (!it) return { text: 'nothing is focused.' }
+      return { text: desktop.close(it.appId) }
+    }
+    case 'showDesktop':
+      return { text: desktop.showDesktop() }
+    case 'hideDesktop':
+      return { text: desktop.hideDesktop() }
     case 'tidy':
       return { text: desktop.tidy() }
     case 'closeAll':
