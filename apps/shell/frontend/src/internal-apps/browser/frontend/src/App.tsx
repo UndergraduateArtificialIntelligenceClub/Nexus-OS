@@ -1,19 +1,22 @@
+import { SearchHit } from '@/internal-apps/search-results/SearchHit'
+import { isTauri } from '@tauri-apps/api/core'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
-import { showInWidget } from '@/apps/mediaInbox'
+import { presentInWidget, showInWidget } from '@/apps/mediaInbox'
 import type { AppProps } from '@/apps/types'
-import { ArticleReader, MediaSurface, SearchField, VideoPlayer, useDesktopCommands } from '@/ui'
+import { ArticleReader, Button, IconButton, Label, MediaStates, MediaSurface, Panel, SearchField, Text, VideoPlayer, useDesktopCommands } from '@/ui'
+import { resolveEmbedUrl } from '@/ui/media/VideoPlayer'
+import { useDesktop } from '@/wm/desktopStore'
+import { sizeDims } from '@/wm/layout'
 import { agentSearch } from './agentSearch'
 import { retrievalSource } from './retrievalSource'
 import { fixtureSource, type BrowserSource, type ReadPayload, type SearchPayload } from './source'
 import './browser.css'
 
 const browserSource =
-  import.meta.env.DEV && import.meta.env.VITE_BROWSER_RETRIEVAL === '1'
-    ? retrievalSource
-    : fixtureSource
-
-const DEFAULT_LIMIT = 5
+  import.meta.env.MODE === 'test' || import.meta.env.VITE_BROWSER_RETRIEVAL === '0'
+    ? fixtureSource
+    : retrievalSource
 
 type Hit = SearchPayload['results'][number]
 
@@ -27,13 +30,12 @@ interface OpenReader {
 
 interface SearchSession {
   query: string
-  limit: number
   agent: boolean
 }
 
 interface AgentOrigin {
-  pendingSearch?: { query: string }
-  consumeSearch?: () => { query: string } | undefined
+  pendingSearch?: { query: string; page?: SearchPayload }
+  consumeSearch?: () => { query: string; page?: SearchPayload } | undefined
 }
 
 type WorkspaceProps = AgentOrigin & {
@@ -62,8 +64,8 @@ export function BrowserWorkspace({
   consumeSearch,
 }: WorkspaceProps) {
   const commands = useDesktopCommands()
+  const { store: desktop } = useDesktop()
   const [query, setQuery] = useState('')
-  const [limit, setLimit] = useState(DEFAULT_LIMIT)
   const [session, setSession] = useState<SearchSession | null>(null)
   const [hits, setHits] = useState<Hit[]>([])
   const [cursor, setCursor] = useState<string>()
@@ -71,6 +73,7 @@ export function BrowserWorkspace({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [readers, setReaders] = useState<OpenReader[]>([])
+  const [routedLabel, setRoutedLabel] = useState('')
   const sequence = useRef(0)
   const readerId = useRef(0)
   const resultsList = useRef<HTMLOListElement>(null)
@@ -83,7 +86,72 @@ export function BrowserWorkspace({
     }
   }, [])
 
-  async function load(term: string, count: number, next?: string, agent = false) {
+  async function presentBestResult(term: string, items: Hit[]) {
+    if (!items.length || source === fixtureSource) return
+    const q = term.toLowerCase()
+    const wantsVideo = /\b(video|youtube|yt|watch|clip|tutorial|trailer)\b/.test(q)
+    const wantsImage = /\b(image|images|photo|photos|picture|wallpaper|diagram|logo|png|jpg)\b/.test(q)
+    const wantsReport = /\b(report|summary|compare|comparison|research|analysis|overview)\b/.test(q)
+
+    const videoHit = items.find((h) => resolveEmbedUrl(h.url) || /\.(?:mp4|webm|mov)(?:$|[?#])/i.test(h.url))
+    if (videoHit && (wantsVideo || resolveEmbedUrl(videoHit.url))) {
+      const embedUrl = resolveEmbedUrl(videoHit.url) ?? undefined
+      presentInWidget(
+        { kind: 'video', src: videoHit.url, embedUrl, title: videoHit.title, source: videoHit.source },
+        desktop,
+        'browser',
+      )
+      if (mounted.current) setRoutedLabel(`playing "${videoHit.title}" in video widget`)
+      return
+    }
+
+    const imageHit = items.find((h) => /\.(?:png|jpe?g|gif|webp|svg)(?:$|[?#])/i.test(h.url))
+    if (imageHit && wantsImage) {
+      presentInWidget(
+        { kind: 'image', src: imageHit.url, alt: imageHit.title, source: imageHit.source },
+        desktop,
+        'browser',
+      )
+      if (mounted.current) setRoutedLabel(`showing "${imageHit.title}" in reader widget`)
+      return
+    }
+
+    if (wantsReport) {
+      presentInWidget(
+        {
+          kind: 'article',
+          title: `Report: ${term}`,
+          blocks: [
+            { kind: 'heading', level: 1, text: term },
+            ...items.slice(0, 5).flatMap((hit) => [
+              { kind: 'heading' as const, level: 2 as const, text: `${hit.title} (${hit.source})` },
+              { kind: 'paragraph' as const, text: hit.snippet || hit.url },
+            ]),
+          ],
+          evidenceRefs: items.slice(0, 5).map((h) => h.url),
+        },
+        desktop,
+        'browser',
+      )
+      if (mounted.current) setRoutedLabel('synthesized report opened in reader widget')
+      return
+    }
+
+    // Default smart presentation for agent-initiated searches: open top readable article in Reader.
+    const first = items[0]
+    try {
+      const opened = await source.open(first.url)
+      if (!mounted.current) return
+      if (opened.kind === 'article' || opened.kind === 'video' || opened.kind === 'image') {
+        presentInWidget(opened, desktop, 'browser')
+        setRoutedLabel(`opened "${first.title}" in ${opened.kind === 'video' ? 'video' : 'reader'} widget`)
+      }
+    } catch {
+      // Top link couldn't be extracted; the Browser result list remains usable.
+    }
+  }
+
+  async function load(term: string, next?: string, agent = false, received?: SearchPayload) {
     const version = ++sequence.current
     const isCurrent = () => mounted.current && sequence.current === version
 
@@ -91,17 +159,18 @@ export function BrowserWorkspace({
     setError('')
 
     if (!next) {
-      setSession({ query: term, limit: count, agent })
+      setSession({ query: term, agent })
       setHits([])
       setCursor(undefined)
       setNotice('')
+      setRoutedLabel('')
     }
 
     try {
-      const page =
+      const page = received ?? (
         agent && !next && source === retrievalSource
           ? await agentSearch(term, isCurrent)
-          : await source.search(term, count, next)
+          : await source.search(term, undefined, next))
 
       if (!isCurrent()) return
 
@@ -120,6 +189,10 @@ export function BrowserWorkspace({
       })
       setCursor(page.cursor)
       setNotice(page.notice ?? '')
+
+      if (!next && page.results.length > 0 && source === retrievalSource) {
+        void presentBestResult(term, page.results)
+      }
 
       if (next) {
         requestAnimationFrame(() => {
@@ -141,15 +214,14 @@ export function BrowserWorkspace({
     const request = pendingSearch && consumeSearch?.()
     if (request) {
       setQuery(request.query)
-      setLimit(DEFAULT_LIMIT)
-      void load(request.query, DEFAULT_LIMIT, undefined, true)
+      void load(request.query, undefined, true, request.page)
     }
   }, [pendingSearch, consumeSearch])
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const term = query.trim()
-    if (term) void load(term, limit)
+    if (term) void load(term)
   }
 
   function closeResults() {
@@ -190,86 +262,62 @@ export function BrowserWorkspace({
           onChange={event => setQuery(event.currentTarget.value)}
           className="w-browser-field"
         />
-        <label className="bw-count-label">
-          Count
-          <input
-            className="bw-count"
-            type="number"
-            aria-label="Results per page"
-            title="Results per page"
-            min={1}
-            max={10}
-            required
-            value={limit || ''}
-            onChange={event => setLimit(Number(event.currentTarget.value))}
-          />
-        </label>
-        <button className="bw-action" type="submit">Search</button>
+        <Button variant="action" type="submit">Search</Button>
       </form>
     )
   }
 
+  const wide = sizeDims(size).w >= 3 || mode === 'fullscreen'
+
   return (
-    <div className="w-browser" data-wide={size === '4x2' || mode === 'fullscreen' || undefined}>
-      {session ? (
-        <button type="button" className="w-browser-back" onClick={closeResults}>
-          Close results
-        </button>
-      ) : (
-        <>
-          {searchForm()}
-          <p className="w-browser-note">
-            search, or open a result —{' '}
-            {source === fixtureSource ? 'offline sample results.' : 'connected to the local retrieval engine.'}
-          </p>
-        </>
+    <div className="w-browser" data-wide={wide || undefined}>
+      {searchForm()}
+      {!session && (
+        <p className="w-browser-note">
+          search, or open a result —{' '}
+          {source === fixtureSource ? 'offline sample results.' : 'agent analyzes results and opens the best widget.'}
+        </p>
       )}
 
-      {createPortal(
-        <div className="bw-workspace">
+      {(session || readers.length > 0) && (
+        <div className="bw-workspace" data-has-readers={readers.length > 0 || undefined}>
           {session && (
-            <section className="bw-window bw-results" aria-label="Search results window">
+            <Panel flush className="bw-window bw-results" aria-label="Search results window">
               <header className="bw-chrome">
-                <span>Web search</span>
-                <button type="button" aria-label="Close search results" onClick={closeResults}>×</button>
+                <Label>Web search</Label>
+                <IconButton label="Close search results" onClick={closeResults}>×</IconButton>
               </header>
 
               <div className="bw-result-head">
                 <h2>{session.query}</h2>
-                {searchForm()}
+                {routedLabel && <p className="bw-routed" role="status">{routedLabel}</p>}
               </div>
 
-              {notice && <p className="bw-message">{notice}</p>}
-              {error && <p role="alert" className="bw-message">{error}</p>}
+              {notice && <Text className="bw-message">{notice}</Text>}
+              {error && <MediaStates state="error" message={error} />}
 
+              {busy && !hits.length && <MediaStates state="loading" />}
+              {!busy && !error && !hits.length && <MediaStates state="empty" emptyHint="No results for this search" />}
               <ol className="bw-list" ref={resultsList}>
-                {hits.map((hit, index) => (
+                {hits.map(hit => (
                   <li key={hit.url}>
-                    <button type="button" title={hit.url} onClick={() => void read(hit)}>
-                      <span className="bw-rank">{String(index + 1).padStart(2, '0')}</span>
-                      <span className="bw-hit">
-                        <small>{hit.source}</small>
-                        <strong>{hit.title}</strong>
-                        {hit.snippet && <span>{hit.snippet}</span>}
-                      </span>
-                      <span aria-hidden="true">↗</span>
-                    </button>
+                    <SearchHit title={hit.title} url={hit.url} source={hit.source}
+                      snippet={hit.snippet} onOpen={() => void read(hit)} />
                   </li>
                 ))}
               </ol>
 
               <footer className="bw-footer">
-                <span role="status">{busy ? 'Searching…' : `${hits.length} results`}</span>
-                <button
-                  type="button"
-                  className="bw-action"
+                <Label role="status">{busy ? 'Searching…' : `${hits.length} results`}</Label>
+                <Button
+                  variant="action"
                   disabled={busy || (!cursor && !error)}
-                  onClick={() => void load(session.query, session.limit, cursor, session.agent)}
+                  onClick={() => void load(session.query, cursor, session.agent)}
                 >
-                  {busy ? 'Loading…' : error ? 'Retry search' : cursor ? `Next ${session.limit} results` : 'End of results'}
-                </button>
+                  {busy ? 'Loading…' : error ? 'Retry search' : cursor ? 'More results' : 'End of results'}
+                </Button>
               </footer>
-            </section>
+            </Panel>
           )}
 
           {readers.length > 0 && (
@@ -280,16 +328,15 @@ export function BrowserWorkspace({
                   content?.kind === 'article' || content?.kind === 'video' ? content : undefined
 
                 return (
-                  <section key={id} className="bw-window bw-reader" aria-label={`Reader ${id}: ${hit.title}`}>
+                  <Panel flush key={id} className="bw-window bw-reader" aria-label={`Reader ${id}: ${hit.title}`}>
                     <header className="bw-chrome">
-                      <span>Reader {id} · {hit.source}</span>
-                      <button
-                        type="button"
-                        aria-label={`Close reader ${id}`}
+                      <Label>Reader {id} · {hit.source}</Label>
+                      <IconButton
+                        label={`Close reader ${id}`}
                         onClick={() => setReaders(previous => previous.filter(item => item.id !== id))}
                       >
                         ×
-                      </button>
+                      </IconButton>
                     </header>
 
                     <div className="bw-reader-body">
@@ -297,13 +344,12 @@ export function BrowserWorkspace({
                         <>
                           {content.notice && <p className="bw-message">{content.notice}</p>}
                           {widgetPayload && (
-                            <button
-                              type="button"
-                              className="bw-action"
+                            <Button
+                              variant="action"
                               onClick={() => updateReader(id, { reply: showInWidget(widgetPayload, commands) })}
                             >
                               open as widget
-                            </button>
+                            </Button>
                           )}
                           {reader.reply && <p className="bw-message" role="status">{reader.reply}</p>}
                           <ReaderContent payload={content} url={hit.url} size={size} mode={mode} />
@@ -311,23 +357,32 @@ export function BrowserWorkspace({
                       ) : (
                         <>
                           <h2>{hit.title}</h2>
-                          <p role={reader.error ? 'alert' : 'status'}>{reader.error || 'Reading source…'}</p>
+                          <MediaStates state={reader.error ? 'error' : 'loading'} message={reader.error} />
                         </>
                       )}
                     </div>
 
                     {/^https?:\/\//i.test(hit.url) && (
-                      <a className="bw-original" href={hit.url} target="_blank" rel="noopener noreferrer">
+                      <a
+                        className="bw-original"
+                        href={hit.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(event) => {
+                          if (!isTauri()) return
+                          event.preventDefault()
+                          void openUrl(hit.url)
+                        }}
+                      >
                         Open original ↗
                       </a>
                     )}
-                  </section>
+                  </Panel>
                 )
               })}
             </div>
           )}
-        </div>,
-        document.body,
+        </div>
       )}
     </div>
   )
@@ -365,9 +420,11 @@ function ReaderContent({
         <VideoPlayer
           className="w-browser-player"
           src={payload.src}
+          embedUrl={payload.embedUrl}
+          title={payload.title}
           poster={payload.poster}
           source={payload.source}
-          density={size === '2x1' && mode !== 'fullscreen' ? 'min' : 'full'}
+          density={sizeDims(size).h === 1 && mode !== 'fullscreen' ? 'min' : 'full'}
           mode={mode}
         />
       )

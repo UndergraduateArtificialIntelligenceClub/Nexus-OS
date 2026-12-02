@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
 import { evaluate, format } from './evaluate'
 import { INITIAL, press, type CalcState } from './keypad'
 import './calc.css'
@@ -46,15 +47,17 @@ const OPS = ['+', '-', '×', '÷', '%', 'C', 'back', 'neg']
 /** The expression keeps ASCII `-` for the evaluator; show the typographic minus. */
 const show = (s: string) => s.replace(/-/g, '−')
 
-export function CalcApp({ size }: AppProps) {
-  const wide = size === '2x1'
+export function CalcApp({ size, mode }: AppProps) {
+  const { w, h } = sizeDims(size)
+  // Fullscreen or wider-than-tall widgets get the wide layout (display + history).
+  const wide = w > h || mode === 'fullscreen'
   const [state, setState] = useState<CalcState>(INITIAL)
   const { expr, error, history } = state
 
   const live = expr ? evaluate(expr) : null
 
   return (
-    <div className="w-calc" data-wide={wide || undefined}>
+    <div className="w-calc" data-wide={wide || undefined} data-view={mode === 'fullscreen' ? 'full' : undefined}>
       <div className="w-calc-display">
         {error !== null ? (
           <span className="w-calc-expr" data-error role="alert">

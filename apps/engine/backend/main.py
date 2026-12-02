@@ -19,6 +19,14 @@ import asyncio
 from typing import Any
 from contextlib import asynccontextmanager
 import os
+from pathlib import Path
+
+try:
+    from dotenv import load_dotenv
+
+    load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+except ImportError:
+    pass
 
 from fastapi import FastAPI, HTTPException
 from pydantic import ValidationError
@@ -31,18 +39,38 @@ from search.errors import RetrievalError
 
 from agent.core import CoreEngine, CoreRequestResult
 from api import ApiRuntime, create_v1_router, install_error_handlers, install_local_cors
+from api.settings import retrieval_overrides
 from schemas.contracts import RequestEnvelope
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     async with BrowserRuntime() as browser:
         app.state.retrieval_browser = browser
-        app.state.retrieval_mode = os.getenv("NEXUS_RETRIEVAL_MODE", "live")
-        app.state.google_live_enabled = app.state.retrieval_mode == "live" and google_search_enabled()
-        app.state.retrieval_api_token = os.getenv("NEXUS_API_TOKEN", "")
-        service = create_service(browser, mode=app.state.retrieval_mode, google_enabled=app.state.google_live_enabled)
+        # Stored user settings (Settings app PUT) outrank env defaults, which
+        # remain the fallback for keys the user never changed.
+        stored = retrieval_overrides(_runtime().engine)
+        app.state.retrieval_mode = stored.get(
+            "retrieval_mode", os.getenv("NEXUS_RETRIEVAL_MODE", "live")
+        )
+        app.state.search_provider = stored.get(
+            "search_provider", os.getenv("NEXUS_SEARCH_PROVIDER", "duckduckgo-google")
+        )
+        google_flag = stored.get("google_live_enabled")
+        app.state.google_live_enabled = (
+            google_flag if google_flag is not None
+            else app.state.retrieval_mode == "live" and google_search_enabled()
+        )
+        app.state.retrieval_api_token = stored.get(
+            "retrieval_api_token", os.getenv("NEXUS_API_TOKEN", "")
+        )
+        service = create_service(
+            browser, mode=app.state.retrieval_mode,
+            google_enabled=app.state.google_live_enabled,
+            provider=app.state.search_provider,
+        )
         app.state.retrieval_registry = RetrievalToolRegistry(service)
         app.state.retrieval_tools = app.state.retrieval_registry.web
+        _runtime()  # now syncs adapter_context.web to the service built above
         try:
             yield
         finally:

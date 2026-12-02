@@ -10,7 +10,7 @@
     "test": "npm run test:search",
     "dev": "cd apps/shell/frontend && npm run dev",
     "build": "cd apps/shell/frontend && npm run build",
-    "tauri": "cd src-tauri && cargo run",
+    "tauri": "tauri",
     "engine": "cd apps/engine/backend && python main.py",
     "setup": "bash scripts/dev-setup.sh",
     "test:search": "node scripts/test-search.mjs"

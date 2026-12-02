@@ -144,6 +144,31 @@ class CoreEngine:
         self.checkpointer = await self._build_checkpointer()
         self.main_graph = build_main_graph(CoreServices(self))
 
+    def apply_settings(self, settings: EngineSettings) -> None:
+        """Swap in a new settings object everywhere the engine holds one
+        (settings PUT). Collaborators capture the object at construction, so a
+        `dataclasses.replace`-style update must be re-injected by hand; the
+        compiled graph captured the old object in its node closures and is
+        recompiled so *new* runs route with the new settings."""
+        self.settings = settings
+        self.approver._settings = settings
+        self.policy._settings = settings
+        self.gateway._settings = settings
+        self.memory._settings = settings
+        self.supervisor._settings = settings
+        self.adapter_context.settings = settings
+        if self.main_graph is not None:
+            self.main_graph = build_main_graph(CoreServices(self))
+        # Model seam: rebuild from the new settings; a broken/unavailable
+        # provider degrades to None (doc 04 rules 2/11).
+        try:
+            from agent.providers.base import build_model_client
+
+            self.model = build_model_client(settings)
+        except Exception:
+            self.model = None
+        self.supervisor._model = self.model
+
     async def _build_checkpointer(self):
         from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
@@ -498,7 +523,10 @@ async def _forward_graph_event(event: dict[str, Any], callback: GraphEventCallba
     if event.get("type") == "task":
         await callback("node_started", name, None)
     elif event.get("type") == "task_result":
-        update = {channel: value for channel, value in payload.get("result") or []}
+        raw_result = payload.get("result")
+        update = dict(raw_result) if isinstance(raw_result, dict) else {
+            channel: value for channel, value in raw_result or ()
+        }
         await callback("node_finished", name, update)
 
 

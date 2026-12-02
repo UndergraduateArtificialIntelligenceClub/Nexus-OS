@@ -10,7 +10,7 @@ Follows [`decision.md`](decision.md), [`plan.md`](plan.md) §3 (interfaces #36 a
 |---|---|---|
 | 1 | Engine `POST /api/v1/voice/tts` (Piper default, edge-tts optional) | ✅ |
 | 2 | Shell `SpeechSink`: playback, mute in Settings, degraded mode | ✅ |
-| 3 | Opt-in engine run path (`VITE_NEXUS_ENGINE=1`) | ✅ |
+| 3 | Opt-in engine run path (`VITE_NEXUS_ENGINE=1`) | Superseded: main's live `EngineConnection` now carries every run; the flag and `engineAgentRun.ts` were removed in the main merge |
 | 4 | Voice loop tests, latency script, manual checklist | ✅ |
 | 5 | Browser E2E tests (Playwright, real engine + real shell) | ✅ scaffold (`--run-e2e`) |
 | 6 | Docs updates | ✅ |

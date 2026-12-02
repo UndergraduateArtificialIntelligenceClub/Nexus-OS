@@ -3,6 +3,7 @@ import type { SearchResult } from '@/types/search'
 import { Button } from '@/ui'
 import { useDesktop } from '@/wm/desktopStore'
 import { previewUrl, sampleResults } from '@/internal-apps/search-results/fixtures'
+import { sizeDims } from '@/wm/layout'
 import { BrowserApp } from './App'
 import { Reader } from './Reader'
 import type { ReadPayload } from './source'
@@ -29,6 +30,6 @@ export function DesktopBrowser(props: AppProps) {
   if (!hit) return <BrowserApp {...props} pendingSearch={state.browserSearch} consumeSearch={store.consumeBrowserSearch} />
   return <div className="w-browser">
     <div><Button onClick={store.leaveSearchReader}>Back to results</Button></div>
-    <Reader payload={readerPayload(hit)} url={hit.url} wide={props.mode === 'fullscreen' || props.size === '4x2'} />
+    <Reader payload={readerPayload(hit)} url={hit.url} wide={props.mode === 'fullscreen' || sizeDims(props.size).w >= 3} />
   </div>
 }

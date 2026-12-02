@@ -12,6 +12,8 @@
     POST /api/v1/agents/{agent_id}/run_now    404 for unknown agents)
     GET  /api/v1/tools                         registered tools + scope, policy, last use
     PATCH /api/v1/tools/{tool_id}              require approval for a tool (tighten-only)
+    GET  /api/v1/settings                      effective engine settings (secrets as flags)
+    PUT  /api/v1/settings                      apply + persist settings changes (live)
     PUT  /api/v1/workspaces/{workspace_id}     persist_workspace: save a shell layout
     GET  /api/v1/workspaces/{workspace_id}     load a saved shell layout (restore on launch)
     GET  /api/v1/health
@@ -41,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent.core import CoreEngine
 from api.agents import AgentRoster
 from api.commands import AgentCommands, AgentNotFound
+from api.settings import SettingsError, UpdateSettingsBody, apply_persisted_engine_settings, get_settings, provider_catalog, provider_models, update_settings
 from api.tools import PatchToolBody, list_tool_views, set_require_approval
 from api.events import CLIENT_EVENTS, EventType, Source, WsEnvelope, api_error
 from api.hub import SessionHub
@@ -70,6 +73,8 @@ class ApiRuntime:
         hub = SessionHub()
         bridge = UiCommandBridge(hub, ack_timeout_seconds=settings.ui_ack_timeout_seconds)
         engine = CoreEngine(settings, desktop_bridge=bridge)
+        # The user's stored settings choices outrank env defaults on every boot.
+        apply_persisted_engine_settings(engine)
         roster = AgentRoster(hub)
         engine.worker.add_listener(roster.on_worker)
         runs = RunManager(engine, hub, roster)
@@ -251,6 +256,30 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
         if view is None:
             return _error(404, "TOOL_UNAVAILABLE", f"tool {tool_id} is not registered")
         return {"tool": view}
+
+    # -- Settings (the shell's Settings app; real values, live swaps). ------
+
+    @router.get("/settings")
+    async def read_settings(request: Request) -> dict[str, Any]:
+        return {"settings": get_settings(get_runtime().engine, request.app.state)}
+
+    @router.put("/settings")
+    async def put_settings(request: Request, body: UpdateSettingsBody):
+        try:
+            view = update_settings(get_runtime().engine, request.app.state, body)
+        except SettingsError as error:
+            return _error(error.status, error.code, error.message)
+        return {"settings": view}
+
+    @router.get("/providers")
+    async def list_providers() -> dict[str, Any]:
+        return {"providers": provider_catalog()}
+
+    @router.get("/providers/models")
+    async def list_provider_models(provider: Optional[str] = None, base_url: Optional[str] = None) -> dict[str, Any]:
+        engine = get_runtime().engine
+        models = await asyncio.to_thread(provider_models, engine, provider, base_url)
+        return {"provider": provider or engine.settings.model_provider, "models": models}
 
     @router.put("/workspaces/{workspace_id}")
     async def persist_workspace(workspace_id: str, body: PersistWorkspaceBody):

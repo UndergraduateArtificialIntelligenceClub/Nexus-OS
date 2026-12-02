@@ -1,8 +1,9 @@
-// Voice loop (#37): real voiceStore + agentStore + engineAgentRun + speechSink; mocked STT, engine, TTS.
+// Voice loop (#37): real voiceStore + agentStore + engineClient + speechSink, wired the way
+// Desktop wires them (run via startRun, reply via the run.response event); mocked STT, engine, TTS.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAgentStore, type AgentStatus } from '../agent/agentStore'
-import { createEngineAgentRun } from '../agent/engineAgentRun'
+import { createAgentStore, type AgentRun, type AgentStatus } from '../agent/agentStore'
+import { createEngineClient } from '../agent/engineClient'
 import { FakeSpeechRecognition, installFakeSpeechRecognition } from './fakeSpeechRecognition'
 import { createSpeechSink, type AudioLike } from './speechSink'
 import { createVoiceStore } from './voiceStore'
@@ -49,8 +50,6 @@ class FakeSocket {
     this.onmessage?.({ data: JSON.stringify(event) })
   }
 }
-
-type HarnessedRun = ReturnType<typeof createEngineAgentRun> & { __registered?: () => string | null }
 
 class FakeAudio implements AudioLike {
   src = ''
@@ -110,16 +109,23 @@ function createHarness(options: HarnessOptions = {}) {
 
   const fetchAsGlobal = fetchImpl as unknown as typeof fetch
   const sink = createSpeechSink({ baseUrl: BASE, fetchImpl: fetchAsGlobal, createAudio: factory, storage })
-  const run = createEngineAgentRun({
+  const engine = createEngineClient({
     baseUrl: BASE,
     sessionId: SESSION,
     fetchImpl: fetchAsGlobal,
     WebSocketImpl: FakeSocket as unknown as typeof WebSocket,
-  }) as HarnessedRun
+    onEvent(event) {
+      if (event.type === 'run.response') agent.say(event.data.speech)
+      else if (event.type === 'run.error') agent.say({ text: event.data.error.message, error: true })
+    },
+  })
+  engine.connect()
+  FakeSocket.instances[0].open()
+  const run: AgentRun = (text, _agent, source) => engine.startRun(text, source).then(() => undefined)
   const agent = createAgentStore(run, { sink })
 
   const voice = createVoiceStore({
-    submit: (text) => agent.ask(text, { source: 'voice' }),
+    submit: (text) => agent.ask(text, 'voice'),
     onTranscript: vi.fn(),
     onListeningChange: (listening) => (listening ? agent.listen() : agent.stopListening()),
     beforeListen: () => sink.stop(),
@@ -138,7 +144,6 @@ function createHarness(options: HarnessOptions = {}) {
     agent,
     sink,
     fetchImpl,
-    run,
     lastRunId: () => lastRunId,
     made,
     statusLog,
@@ -146,16 +151,10 @@ function createHarness(options: HarnessOptions = {}) {
 }
 
 async function respondRun(h: ReturnType<typeof createHarness>, speech: string) {
-  await Promise.resolve()
-  const socket = FakeSocket.instances[0]
-  socket.open()
+  for (let i = 0; i < 50 && !h.lastRunId(); i++) await Promise.resolve()
   const id = h.lastRunId()
-  for (let i = 0; i < 50; i++) {
-    if (h.run.__registered?.() === id) break
-    await Promise.resolve()
-  }
-  expect(h.run.__registered?.()).toBe(id)
-  socket.receive({
+  expect(id).not.toBeNull()
+  FakeSocket.instances[0].receive({
     type: 'run.response',
     session_id: SESSION,
     run_id: id!,

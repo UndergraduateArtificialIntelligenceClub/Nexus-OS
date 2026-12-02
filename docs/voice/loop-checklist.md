@@ -17,10 +17,9 @@ One spoken phrase → transcript → agent run → spoken reply. Target: **≤ 5
    $env:NEXUS_MODEL_NAME = "llama3.1:8b"
    ```
 3. Start the engine: `python main.py`
-4. Shell with the engine path:
+4. Shell (connects to the engine automatically; the menu bar reads `engine online`):
    ```powershell
    cd apps\shell\frontend
-   $env:VITE_NEXUS_ENGINE = "1"
    npm run dev
    ```
 5. Or latency only: `python scripts/voice-bench/loop.py --phrase "run system diagnostics"`

@@ -1,3 +1,4 @@
+import type { SearchPayload } from '@/internal-apps/browser/frontend/src/source'
 // Desktop state: which apps are open, where they sit on the grid, and how they're shown.
 // Every command returns a short reply the agent can say back to the user.
 //
@@ -7,11 +8,27 @@
 // restores it if newer. Without the engine the cache alone keeps the layout.
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { getApp, isAppId, nearestSize, type AppId } from '@/apps/registry'
+import { allowsSize, getApp, isAppId, nearestSize, type AppId } from '@/apps/registry'
 import type { ResultSet } from '@/internal-apps/search-results/fixtures'
 import type { SearchResult } from '@/types/search'
 import type { AppMode } from '@/apps/types'
-import { COLS, ROWS, SIZE_DIMS, SIZE_ORDER, findSlot, fits, intersecting, isSize, pack, type Placement, type Size, type Slot } from './layout'
+import {
+  COLS,
+  ROWS,
+  SIZE_ORDER,
+  clampSize,
+  findSlot,
+  fits,
+  intersecting,
+  isSize,
+  pack,
+  sizeDims,
+  subscribeGridDensity,
+  type Placement,
+  type PresetSize,
+  type Size,
+  type Slot,
+} from './layout'
 import {
   createEngineWorkspaceBackend,
   createWorkspaceSync,
@@ -20,6 +37,7 @@ import {
   writeCache,
   type WorkspaceBackend,
 } from './workspacePersistence'
+import { setSyncStatus } from './syncStatus'
 
 export interface AppInstance extends Placement {
   appId: AppId
@@ -31,7 +49,7 @@ export interface AppInstance extends Placement {
 export interface DesktopState {
   /** Transient source content; only placements are saved to localStorage. */
   searchResults?: ResultSet
-  browserSearch?: { query: string }
+  browserSearch?: { query: string; page?: SearchPayload }
   searchReader?: SearchResult
   instances: AppInstance[]
   focusedId: string | null
@@ -122,8 +140,13 @@ export function createDesktopStore(initial: DesktopState) {
   const resolveSize = (appId: AppId, current: Size, req: SizeRequest): Size => {
     if (req !== 'up' && req !== 'down') return nearestSize(appId, req)
     const sizes = [...getApp(appId).sizes].sort((a, b) => SIZE_ORDER.indexOf(a) - SIZE_ORDER.indexOf(b))
-    const idx = sizes.indexOf(current)
-    return sizes[Math.min(sizes.length - 1, Math.max(0, idx + (req === 'up' ? 1 : -1)))]
+    const idx = sizes.indexOf(current as PresetSize)
+    if (idx !== -1) {
+      return sizes[Math.min(sizes.length - 1, Math.max(0, idx + (req === 'up' ? 1 : -1)))]
+    }
+    const d = sizeDims(current)
+    const nextW = req === 'up' ? Math.min(COLS, d.w + 1) : Math.max(1, d.w - 1)
+    return nearestSize(appId, `${nextW}x${d.h}` as Size)
   }
 
   // --- commands ---
@@ -205,10 +228,10 @@ export function createDesktopStore(initial: DesktopState) {
 
   /** Drag-resize: set an exact size, in place. Never rearranges the desk. */
   const setSize = (appId: AppId, size: Size): string => {
-    const { label, sizes } = getApp(appId)
+    const { label } = getApp(appId)
     const it = find(appId)
     if (!it) return `${label} isn't open.`
-    if (!sizes.includes(size)) return `${label} can't be ${size}.`
+    if (!allowsSize(appId, size)) return `${label} can't be ${size}.`
     if (size === it.size) return `${label} is already ${size}.`
     if (it.mode === 'minimized') {
       update([{ ...it, size }])
@@ -278,7 +301,7 @@ export function createDesktopStore(initial: DesktopState) {
     if (!it) return `${label} isn't open.`
     if (it.mode === 'minimized') return `${label} is minimized — restore it first.`
     if (it.mode === 'fullscreen') return `${label} is fullscreen right now.`
-    const d = SIZE_DIMS[it.size]
+    const d = sizeDims(it.size)
     const target = {
       col: Math.max(0, Math.min(COLS - d.w, col)),
       row: Math.max(0, Math.min(ROWS - d.h, row)),
@@ -333,12 +356,12 @@ export function createDesktopStore(initial: DesktopState) {
   }
 
   return {
-    startBrowserSearch(query: string) {
+    startBrowserSearch(query: string, page?: SearchPayload) {
       const reply = open('browser')
       const browser = find('browser')
       if (!browser || browser.mode === 'minimized') return reply
       if (browser.mode !== 'fullscreen') exitFullscreen()
-      set({ ...state, searchReader: undefined, browserSearch: { query } })
+      set({ ...state, searchReader: undefined, browserSearch: { query, page } })
       return 'Searching the web.'
     },
     consumeBrowserSearch() {
@@ -414,13 +437,14 @@ export function sanitizeDesktop(raw: unknown): DesktopState | null {
     if (!r || typeof r !== 'object') continue
     const { id, appId, size, col, row, mode } = r as Record<string, unknown>
     if (typeof id !== 'string' || !isAppId(appId) || seen.has(appId)) continue
-    if (!isSize(size) || !getApp(appId).sizes.includes(size)) continue
+    if (!isSize(size)) continue
+    const clampedSize = nearestSize(appId, clampSize(size))
     if (!Number.isInteger(col) || !Number.isInteger(row)) continue
     seen.add(appId)
     instances.push({
       id,
       appId,
-      size,
+      size: clampedSize,
       col: col as number,
       row: row as number,
       mode: MODES.includes(mode as AppMode) ? (mode as AppMode) : 'widget',
@@ -446,7 +470,7 @@ export function sanitizeDesktop(raw: unknown): DesktopState | null {
 
 // --- React binding ---
 
-const DesktopContext = createContext<DesktopStore | null>(null)
+export const DesktopContext = createContext<DesktopStore | null>(null)
 
 const defaultBackend = (): WorkspaceBackend | null =>
   // Tests never reach a real engine (a dev engine on :8000 would get their layouts).
@@ -467,7 +491,11 @@ export function DesktopProvider({
 
   useEffect(() => {
     if (!remote) return
-    const sync = createWorkspaceSync(store, { backend: remote, sanitize: sanitizeDesktop })
+    const sync = createWorkspaceSync(store, {
+      backend: remote,
+      sanitize: sanitizeDesktop,
+      onStatus: setSyncStatus,
+    })
     void sync.start()
     const onPageHide = () => void sync.flush({ keepalive: true })
     const onVisibility = () => {
@@ -481,6 +509,10 @@ export function DesktopProvider({
       sync.dispose()
     }
   }, [store, remote])
+
+  // A density change re-shapes the grid; tidy re-packs onto it right away so
+  // nothing is left off-board until the next command.
+  useEffect(() => subscribeGridDensity(() => void store.tidy()), [store])
 
   return <DesktopContext.Provider value={store}>{children}</DesktopContext.Provider>
 }

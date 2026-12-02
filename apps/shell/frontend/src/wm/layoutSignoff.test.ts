@@ -8,7 +8,7 @@
 
 import { beforeEach, describe, expect, it } from 'vitest'
 import { APP_IDS, getApp, type AppId } from '@/apps/registry'
-import { COLS, ROWS, SIZE_ORDER, type Size } from './layout'
+import { COLS, ROWS, SIZE_ORDER, setGridDensity, type Size } from './layout'
 import {
   createDesktopStore,
   defaultDesktop,
@@ -21,6 +21,7 @@ import { assertValidDesk, checkInvariants, savedForm } from './testing/gridInvar
 
 beforeEach(() => {
   localStorage.clear()
+  setGridDensity('roomy')
 })
 
 const STORAGE_KEY = 'nexus-desktop-v1'
@@ -162,8 +163,13 @@ describe('A. scripted multi-widget pass (7 mixed widgets)', () => {
     expect(h.run('fullscreen browser', (s) => s.fullscreen('browser'))).toMatch(/is fullscreen/)
     expect(h.run('fullscreen notes', (s) => s.fullscreen('notes'))).toMatch(/is fullscreen/)
     expect(at('browser').mode).toBe('widget')
-    expect(h.run('fullscreen clock', (s) => s.fullscreen('clock'))).toMatch(/doesn't have a fullscreen/)
+    // Every app is fullscreenable now: the clock takes the slot and hands
+    // notes its cell back.
+    expect(h.run('fullscreen clock', (s) => s.fullscreen('clock'))).toMatch(/is fullscreen/)
+    expect(at('clock').mode).toBe('fullscreen')
+    expect(at('notes').mode).toBe('widget')
     expect(h.run('exit fullscreen', (s) => s.exitFullscreen())).toMatch(/back to the grid/)
+    expect(at('clock').mode).toBe('widget')
     expect(at('notes')).toMatchObject({ col: 4, row: 0, mode: 'widget' })
 
     // Minimize frees the cells; restore returns to the same spot.
@@ -195,7 +201,7 @@ describe('A. scripted multi-widget pass (7 mixed widgets)', () => {
     expect(h.setSize('timer', '2x1')).toMatch(/is now 2x1/)
     expect(h.setSize('monitor', '2x1')).toMatch(/is now 2x1/)
     expect(h.setSize('gallery', '2x2')).toMatch(/not enough room/) // would run off the right edge
-    expect(h.setSize('clock', '4x2')).toMatch(/can't be/)
+    expect(h.setSize('clock', '7x2')).toMatch(/can't be/) // wider than the 6-column grid
     // No free 2x2 gap is left, so the ladder step repacks the desk.
     expect(h.run('resize terminal up', (s) => s.resize('terminal', 'up'))).toMatch(/rearranged to make terminal 2x2/)
     expect(h.run('resize terminal up again', (s) => s.resize('terminal', 'up'))).toMatch(/4x2|not enough room/)
@@ -366,9 +372,8 @@ describe('D. the checker catches broken desks', () => {
     expect(errorsFor([mk('a', 'timer', '1x1', 0, -1)])).toMatch(/out of bounds/)
   })
 
-  it('flags sizes the app does not declare', () => {
-    expect(getApp('clock').sizes).not.toContain('4x2')
-    expect(errorsFor([mk('a', 'clock', '4x2', 0, 0)])).toMatch(/illegal size/)
+  it('flags sizes exceeding the grid bounds', () => {
+    expect(errorsFor([mk('a', 'clock', '7x2', 0, 0)])).toMatch(/illegal size/)
   })
 
   it('flags duplicate apps and ids', () => {
@@ -376,11 +381,17 @@ describe('D. the checker catches broken desks', () => {
     expect(errorsFor([mk('a', 'timer', '1x1', 0, 0), mk('a', 'monitor', '1x1', 1, 0)])).toMatch(/duplicate instance id/)
   })
 
-  it('flags two fullscreen apps and fullscreen without a view', () => {
+  it('flags two fullscreen apps, and every app may hold the slot', () => {
     expect(
       errorsFor([mk('a', 'notes', '2x1', 0, 0, 'fullscreen'), mk('b', 'files', '2x1', 2, 0, 'fullscreen')]),
     ).toMatch(/2 apps fullscreen/)
-    expect(errorsFor([mk('a', 'clock', '2x2', 0, 0, 'fullscreen')])).toMatch(/without a fullscreen view/)
+    // All apps are fullscreenable now, so no fullscreen instance can be
+    // flagged as "without a fullscreen view" — check the whole registry.
+    for (const id of APP_IDS) {
+      expect(errorsFor([mk('a', id, getApp(id).sizes[0], 0, 0, 'fullscreen')])).not.toMatch(
+        /without a fullscreen view/,
+      )
+    }
   })
 
   it('flags focus on a missing or exiting widget', () => {

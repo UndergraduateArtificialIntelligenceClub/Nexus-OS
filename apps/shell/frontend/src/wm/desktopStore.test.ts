@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { COLS, ROWS, SIZE_DIMS, type Size } from './layout'
+import { COLS, ROWS, sizeDims, type Size } from './layout'
 import { createDesktopStore, defaultDesktop, loadDesktop, type AppInstance } from './desktopStore'
 
 // The desk itself: multi-widget layouts, packing, minimize/fullscreen semantics,
@@ -18,7 +18,7 @@ describe('default desktop', () => {
     expect(live.length).toBeGreaterThan(8)
     const seen = new Set<string>()
     for (const it of live) {
-      const d = SIZE_DIMS[it.size]
+      const d = sizeDims(it.size)
       for (let r = it.row; r < it.row + d.h; r++)
         for (let c = it.col; c < it.col + d.w; c++) {
           expect(c).toBeGreaterThanOrEqual(0)
@@ -34,7 +34,7 @@ describe('default desktop', () => {
 
   it('fills most of the board so multi-widget layouts get exercised', () => {
     const live = defaultDesktop().instances
-    const cells = live.reduce((sum, it) => sum + SIZE_DIMS[it.size].w * SIZE_DIMS[it.size].h, 0)
+    const cells = live.reduce((sum, it) => sum + sizeDims(it.size).w * sizeDims(it.size).h, 0)
     expect(cells).toBeGreaterThanOrEqual(22)
     expect(cells).toBeLessThanOrEqual(COLS * ROWS)
   })
@@ -81,11 +81,11 @@ describe('resize', () => {
     expect(store.resize('monitor', 'up')).toContain('already 2x1')
   })
 
-  it('falls back to the nearest supported size', () => {
+  it('clamps requested sizes to the active grid bounds', () => {
     const store = createDesktopStore(defaultDesktop())
-    // clock supports 1x1/2x1/2x2; 4x2 snaps to 2x2
-    expect(store.resize('clock', '4x2')).toContain('2x2')
-    expect(store.find('clock')!.size).toBe('2x2')
+    store.closeAll()
+    store.open('clock', '9x9')
+    expect(store.find('clock')!.size).toBe('6x4')
   })
 
   it('resizes a minimized app for when it comes back', () => {
@@ -129,11 +129,13 @@ describe('setSize', () => {
     expect(store.find('notes')).toMatchObject({ col: 3, row: 3 })
   })
 
-  it('stays within the sizes the app declares', () => {
+  it('allows free ratios within the grid and rejects sizes outside grid bounds', () => {
     const store = createDesktopStore(defaultDesktop())
-    // The clock supports 1x1/2x1/2x2 — never 4x2.
-    expect(store.setSize('clock', '4x2')).toContain("can't be")
+    expect(store.setSize('clock', '7x2')).toContain("can't be")
     expect(store.find('clock')!.size).toBe('2x2')
+    store.closeAll()
+    store.open('clock', '3x2')
+    expect(store.find('clock')!.size).toBe('3x2')
   })
 
   it('resizes a minimized app in the background', () => {
@@ -177,9 +179,11 @@ describe('fullscreen', () => {
     expect(store.find('browser')!.mode).toBe('fullscreen')
   })
 
-  it('declines for apps without a fullscreen view', () => {
+  it('accepts any app: the whole registry has fullscreen views', () => {
     const store = createDesktopStore(defaultDesktop())
-    expect(store.fullscreen('monitor')).toContain("doesn't have a fullscreen view")
+    const reply = store.fullscreen('monitor')
+    expect(reply).toBe('system is fullscreen.')
+    expect(store.find('monitor')!.mode).toBe('fullscreen')
   })
 })
 

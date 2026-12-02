@@ -1,14 +1,14 @@
 import { useDesktopCommands, useDesktopInstances, type DesktopCommands } from '@/ui'
 import { getApp, type AppId } from '@/apps/registry'
 import type { AppMode, AppProps } from '@/apps/types'
-import type { Size } from '@/wm/layout'
+import { sizeDims, type Size } from '@/wm/layout'
 import './wm.css'
 
 // The window manager widget: the desk, as a list. Every row is one open app with
 // its controls — resize, fullscreen, minimize, close — driven through the same
 // store commands the agent uses, via the UI seam.
 
-export function WmApp({ size }: AppProps) {
+export function WmApp({ size, mode }: AppProps) {
   const commands = useDesktopCommands()
   const instances = useDesktopInstances()
 
@@ -20,9 +20,11 @@ export function WmApp({ size }: AppProps) {
     )
   }
 
-  const roomy = size !== '2x1'
+  const { h } = sizeDims(size)
+  // Fullscreen or multi-row layouts get the roomy layout.
+  const roomy = h >= 2 || mode === 'fullscreen'
   return (
-    <div className="w-wm">
+    <div className="w-wm" data-view={mode === 'fullscreen' ? 'full' : undefined}>
       <ul className="w-wm-list">
         {instances.map((it) => (
           <Row key={it.id} id={it.appId} size={it.size} mode={it.mode} roomy={roomy} commands={commands} />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Badge, Button, Label, MediaStates, Micro, ScrollArea, Switch, ToolCard, WidgetTemplate } from '@/ui'
-import type { AppProps } from '@/apps/types'
+import type { AppMode, AppProps } from '@/apps/types'
 import type { Size } from '@/wm/layout'
 import type { EngineTool, ToolPolicy } from '@/types/agentEvents'
 import { createEngineClient } from '@/shell/agent/engineClient'
@@ -18,8 +18,8 @@ let defaultSource: FallbackSource | null = null
 const getDefaultSource = () =>
   (defaultSource ??= withFallback(engineSource(createEngineClient()), createFixtureSource()))
 
-export function ToolsApp({ size }: AppProps) {
-  return <ToolsManager size={size} source={getDefaultSource()} />
+export function ToolsApp({ size, mode }: AppProps) {
+  return <ToolsManager size={size} mode={mode} source={getDefaultSource()} />
 }
 
 export const POLICY_TEXT: Record<ToolPolicy, string> = {
@@ -32,12 +32,13 @@ type Load = { state: 'loading' } | { state: 'error'; message: string } | { state
 
 interface ToolsManagerProps {
   size: Size
+  mode?: AppMode
   source: ToolsSource | FallbackSource
   /** For tests: the clock used for "last used". */
   now?: () => number
 }
 
-export function ToolsManager({ size, source, now = Date.now }: ToolsManagerProps) {
+export function ToolsManager({ size, mode: fullscreenMode = 'widget', source, now = Date.now }: ToolsManagerProps) {
   const [load, setLoad] = useState<Load>({ state: 'loading' })
   const [mode, setMode] = useState<SourceMode | null>(null)
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
@@ -145,19 +146,27 @@ export function ToolsManager({ size, source, now = Date.now }: ToolsManagerProps
   )
 
   return (
-    <div className="w-tools">
+    <div className="w-tools" data-view={fullscreenMode === 'fullscreen' ? 'full' : undefined}>
       {head}
       {notice && (
         <p className="w-tools-note" role="alert">
           {notice}
         </p>
       )}
-      <WidgetTemplate
-        size={size}
-        className="w-tools-body"
-        content={{ '2x1': <Summary tools={tools} now={now()} />, '2x2': list(false), '4x2': list(true) }}
-        fallback={list(false)}
-      />
+      {fullscreenMode === 'fullscreen' ? (
+        // Fullscreen: the summary strip above the always-wide list.
+        <>
+          <Summary tools={tools} now={now()} />
+          {list(true)}
+        </>
+      ) : (
+        <WidgetTemplate
+          size={size}
+          className="w-tools-body"
+          content={{ '2x1': <Summary tools={tools} now={now()} />, '2x2': list(false), '4x2': list(true) }}
+          fallback={list(false)}
+        />
+      )}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 // Client for the engine's /api/v1 surface: REST for runs, one WebSocket for events.
-// Not wired into the shell yet - see docs/AI-Core/07-api-flow.md, "Wiring the shell".
+// The shell maintains the command socket for its desktop session.
 //
 //   const engine = createEngineClient({
 //     onEvent: (e) => { if (e.type === 'agent.state') avatar.set(e.data.state) },
@@ -21,11 +21,61 @@ import type {
   WmState,
   WsEnvelope,
 } from '@/types/agentEvents'
+import { engineBaseUrl } from '../engineConfig'
 
 export interface UiCommandResult {
   ok: boolean
   error?: string
   wmState?: WmState
+}
+
+/** Effective engine settings from GET /api/v1/settings. Secrets are flags, never values. */
+export interface EngineSettingsView {
+  model_provider: string
+  model_name: string
+  model_base_url: string
+  model_timeout_seconds: number
+  has_model_api_key: boolean
+  model_available: boolean
+  artifact_root: string
+  approved_roots: string[]
+  auto_approve_reversible_write: boolean
+  auto_approve_network_tools: boolean
+  approval_ttl_seconds: number
+  retrieval_mode: 'live' | 'fixtures' | null
+  search_provider: string | null
+  google_live_enabled: boolean | null
+  has_retrieval_token: boolean
+  notice?: string
+}
+
+/** A partial PUT /api/v1/settings body: omitted fields keep their value. */
+export type EngineSettingsPatch = {
+  model_provider?: string
+  model_name?: string
+  model_base_url?: string
+  model_timeout_seconds?: number
+  model_api_key?: string
+  retrieval_mode?: 'live' | 'fixtures'
+  search_provider?: 'duckduckgo-google' | 'google-duckduckgo' | 'google' | 'duckduckgo'
+  google_live_enabled?: boolean
+  retrieval_api_token?: string
+  artifact_root?: string
+  approved_roots?: string[]
+  auto_approve_reversible_write?: boolean
+  auto_approve_network_tools?: boolean
+  approval_ttl_seconds?: number
+}
+
+export interface ProviderPreset {
+  id: string
+  label: string
+  protocol: string
+  kind: 'none' | 'local' | 'cloud'
+  default_base_url: string
+  default_model: string
+  requires_api_key: boolean
+  suggested_models: string[]
 }
 
 export interface EngineClientOptions {
@@ -57,7 +107,8 @@ export class EngineError extends Error {
 const RECONNECT_MS = [500, 1000, 2000, 5000]
 
 export function createEngineClient(options: EngineClientOptions = {}) {
-  const baseUrl = (options.baseUrl ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
+  // engineBaseUrl() already trims; an explicit option is trimmed for symmetry.
+  const baseUrl = (options.baseUrl ?? engineBaseUrl()).replace(/\/$/, '')
   const sessionId = options.sessionId ?? crypto.randomUUID()
   const WS = options.WebSocketImpl ?? WebSocket
   const doFetch = options.fetchImpl ?? fetch.bind(globalThis)
@@ -85,22 +136,26 @@ export function createEngineClient(options: EngineClientOptions = {}) {
   }
 
   const connect = () => {
+    if (socket) return
     closedByUs = false
     const url = `${baseUrl.replace(/^http/, 'ws')}/api/v1/ws?session_id=${sessionId}`
     const ws = new WS(url)
     socket = ws
     ws.onopen = () => {
+      if (socket !== ws) return
       attempt = 0
       options.onConnectionChange?.(true)
       if (lastWmState) send('wm.state', lastWmState)
     }
     ws.onmessage = (message) => {
+      if (socket !== ws) return
       const event = JSON.parse(String(message.data)) as ServerEvent
       if (event.type === 'ui.command') void handleUiCommand(event)
       options.onEvent?.(event)
     }
     ws.onclose = () => {
-      if (socket === ws) socket = null
+      if (socket !== ws) return
+      socket = null
       options.onConnectionChange?.(false)
       if (closedByUs) return
       const delay = RECONNECT_MS[Math.min(attempt++, RECONNECT_MS.length - 1)]
@@ -166,6 +221,27 @@ export function createEngineClient(options: EngineClientOptions = {}) {
 
     /** Registered tools with scope, current policy and last use (issue #30). */
     listTools: () => request<{ tools: EngineTool[] }>('GET', '/tools').then((body) => body.tools),
+
+    /** Effective engine settings (the Settings app's AI Engine / Retrieval sections). */
+    getSettings: () => request<{ settings: EngineSettingsView }>('GET', '/settings').then((body) => body.settings),
+
+    /** Apply + persist settings changes; rejects with EngineError on a refused change. */
+    putSettings: (patch: EngineSettingsPatch) =>
+      request<{ settings: EngineSettingsView }>('PUT', '/settings', patch).then((body) => body.settings),
+
+    /** OpenCode-style provider catalog + live model discovery. */
+    listProviders: () =>
+      request<{ providers: ProviderPreset[] }>('GET', '/providers').then((body) => body.providers),
+
+    discoverModels: (provider?: string, baseUrl?: string) => {
+      const params = new URLSearchParams()
+      if (provider) params.set('provider', provider)
+      if (baseUrl) params.set('base_url', baseUrl)
+      const q = params.toString()
+      return request<{ provider: string; models: string[] }>('GET', `/providers/models${q ? `?${q}` : ''}`).then(
+        (body) => body.models,
+      )
+    },
 
     /** Require approval for a tool, or clear that override. Tighten-only: clearing
      *  never loosens a tool whose policy already requires approval. */

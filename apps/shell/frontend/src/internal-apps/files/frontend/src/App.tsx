@@ -1,15 +1,21 @@
-import { useEffect, useState } from 'react'
-import type { AppProps } from '@/apps/types'
+import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import type { AppMode, AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
 import { EmptyState, MediaStates } from '@/ui'
 import { FILE_GLYPH, classifyFile, formatBytes, formatWhen } from './fileTypes'
-import { defaultFileSource, type FileEntry, type FileSource } from './source'
+import { defaultFileSource, type FileEntry, type FileRoot, type FileSource } from './source'
 import { FileViewer } from './viewers'
+import { putMedia, showInWidget, type AnyMediaPayload } from '@/apps/mediaInbox'
+import { getSharedSpaces, subscribeSharedSpaces } from '@/shell/sharedSpaces'
+import { DesktopContext } from '@/wm/desktopStore'
+import type { ArticleBlock } from '@/types/agentEvents'
 import './files.css'
 
-// The files widget: a real directory (the home folder inside Tauri, a bundled
-// fixture tree in the browser), navigable with breadcrumbs, sorted folders
-// first, and previewed by type. The 1x1 layout keeps the list and swaps in the
-// viewer on selection; larger layouts show both panes.
+// The files widget: real directories (the home folder and the engine's
+// artifact root inside Tauri, bundled fixture trees in the browser), navigable
+// with a breadcrumb bar that can jump between roots, sorted folders first, and
+// previewed by type. The 1x1 layout keeps the list and swaps in the viewer on
+// selection; larger layouts show both panes.
 
 export function FilesApp(props: AppProps) {
   const [source] = useState(defaultFileSource)
@@ -22,7 +28,66 @@ export interface FilesProps extends AppProps {
 
 type Phase = 'loading' | 'ready' | 'error'
 
+function toArticleBlocks(text: string, isMarkdown: boolean): ArticleBlock[] {
+  const trimmed = text.trim()
+  if (!trimmed) return []
+  if (!isMarkdown) return [{ kind: 'paragraph', text }]
+
+  const blocks: ArticleBlock[] = []
+  let para: string[] = []
+  let list: string[] = []
+
+  const flushPara = () => {
+    if (para.length) {
+      blocks.push({ kind: 'paragraph', text: para.join(' ') })
+      para = []
+    }
+  }
+  const flushList = () => {
+    if (list.length) {
+      blocks.push({ kind: 'list', items: list })
+      list = []
+    }
+  }
+
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) {
+      flushPara()
+      flushList()
+      continue
+    }
+    const heading = /^(#{1,3})\s+(.+)$/.exec(line)
+    if (heading) {
+      flushPara()
+      flushList()
+      blocks.push({
+        kind: 'heading',
+        level: heading[1].length as 1 | 2 | 3,
+        text: heading[2].trim(),
+      })
+      continue
+    }
+    const item = /^(?:[-*+]\s+|\d+\.\s+)(.+)$/.exec(line)
+    if (item) {
+      flushPara()
+      list.push(item[1].trim())
+      continue
+    }
+    flushList()
+    para.push(line)
+  }
+  flushPara()
+  flushList()
+  return blocks.length ? blocks : [{ kind: 'paragraph', text }]
+}
+
 export function Files({ size, mode, source }: FilesProps) {
+  const spaces = useSyncExternalStore(subscribeSharedSpaces, getSharedSpaces)
+  // Memoized: roots() may build fresh objects per call, and the home effect
+  // keys on the active root's identity. Re-runs when shared spaces change.
+  const roots = useMemo(() => source.roots(), [source, spaces])
+  const [rootId, setRootId] = useState(roots[0]?.id)
   const [stack, setStack] = useState<string[]>([])
   const [entries, setEntries] = useState<FileEntry[]>([])
   const [selected, setSelected] = useState<FileEntry | null>(null)
@@ -31,15 +96,19 @@ export function Files({ size, mode, source }: FilesProps) {
   const [attempt, setAttempt] = useState(0)
   const [homeAttempt, setHomeAttempt] = useState(0)
 
+  const root = roots.find((r) => r.id === rootId) ?? roots[0]
   const current = stack[stack.length - 1]
-  const compact = size === '1x1' && mode !== 'fullscreen'
+  const { w, h } = sizeDims(size)
+  const compact = w === 1 && h === 1 && mode !== 'fullscreen'
 
-  // Start at home. A failed home lookup leaves the stack empty and shows the error.
+  // Start at the root's home. A failed lookup leaves the stack empty and
+  // shows the error. Switching roots re-runs this from scratch.
   useEffect(() => {
+    if (!root) return
     let alive = true
     setPhase('loading')
     setError('')
-    source
+    root
       .home()
       .then((home) => {
         if (alive) setStack([home])
@@ -52,7 +121,7 @@ export function Files({ size, mode, source }: FilesProps) {
     return () => {
       alive = false
     }
-  }, [source, homeAttempt])
+  }, [root, homeAttempt])
 
   // Read the current folder whenever it changes (or a retry is asked for).
   useEffect(() => {
@@ -77,6 +146,15 @@ export function Files({ size, mode, source }: FilesProps) {
     }
   }, [source, current, attempt])
 
+  const switchRoot = (id: string) => {
+    if (id === rootId) return
+    setRootId(id)
+    setSelected(null)
+    setEntries([])
+    setStack([])
+    setPhase('loading')
+  }
+
   const go = (index: number) => {
     if (index === stack.length - 1) return
     setStack((s) => s.slice(0, index + 1))
@@ -93,15 +171,106 @@ export function Files({ size, mode, source }: FilesProps) {
     setPhase('loading')
   }
 
-  const enter = (entry: FileEntry) => {
-    if (!entry.isDir) {
-      setSelected(entry)
+  const desktop = useContext(DesktopContext)
+
+  const openInWidget = (appId: 'reader' | 'video', payload: AnyMediaPayload, fallbackEntry?: FileEntry) => {
+    if (!desktop) {
+      putMedia(payload)
+      if (fallbackEntry) setSelected(fallbackEntry)
       return
     }
-    setStack((s) => [...s, entry.path])
+
+    const wasFull = desktop.find('files')?.mode === 'fullscreen'
+    let reply = showInWidget(payload, desktop)
+    if (reply.startsWith('no room')) {
+      const state = desktop.getState()
+      const candidates = [...state.instances]
+        .reverse()
+        .filter((it) => !it.exiting && it.mode !== 'minimized' && it.appId !== 'files' && it.appId !== appId)
+        .sort((a, b) => (a.id === state.focusedId ? 1 : b.id === state.focusedId ? -1 : 0))
+      for (const candidate of candidates) {
+        desktop.minimize(candidate.appId)
+        reply = showInWidget(payload, desktop)
+        if (!reply.startsWith('no room')) break
+      }
+    }
+    if (wasFull && !reply.startsWith('no room')) {
+      desktop.fullscreen(appId)
+    }
     setSelected(null)
-    setEntries([])
-    setPhase('loading')
+  }
+
+  const enter = async (entry: FileEntry) => {
+    if (entry.isDir) {
+      setStack((s) => [...s, entry.path])
+      setSelected(null)
+      setEntries([])
+      setPhase('loading')
+      return
+    }
+
+    const category = classifyFile(entry.name)
+
+    // Images open in the reader widget via assetUrl.
+    if (category === 'image') {
+      openInWidget('reader', {
+        kind: 'image',
+        src: source.assetUrl(entry.path),
+        alt: entry.name,
+        source: entry.name,
+      })
+      return
+    }
+
+    // Videos and audio open in the video widget via assetUrl.
+    if (category === 'video' || category === 'audio') {
+      openInWidget('video', {
+        kind: 'video',
+        src: source.assetUrl(entry.path),
+        poster: undefined,
+        source: entry.name,
+      })
+      return
+    }
+
+    // Text-based documents open in the reader widget.
+    if (['markdown', 'text', 'code', 'csv', 'json', 'xml'].includes(category)) {
+      try {
+        const text = await source.readText(entry.path)
+        openInWidget('reader', {
+          kind: 'article',
+          title: entry.name,
+          blocks: toArticleBlocks(text, category === 'markdown'),
+          evidenceRefs: [entry.path],
+        })
+      } catch {
+        setSelected(entry)
+      }
+      return
+    }
+
+    // PDF and Office documents open in the reader/document widget on the desk.
+    if (['pdf', 'docx', 'excel', 'pptx'].includes(category)) {
+      openInWidget(
+        'reader',
+        {
+          kind: 'document',
+          title: entry.name,
+          src: source.assetUrl(entry.path),
+          path: entry.path,
+          docType: category,
+          canOpen: source.canOpen,
+        },
+        entry,
+      )
+      return
+    }
+
+    // Everything else (archives, unknown) falls back to metadata / system opener.
+    setSelected(entry)
+    if (source.canOpen) {
+      void source.openPath(entry.path)
+    }
   }
 
   const retry = () => {
@@ -112,8 +281,10 @@ export function Files({ size, mode, source }: FilesProps) {
   const crumbs = (
     <Crumbs
       stack={stack}
-      rootLabel={source.rootLabel}
+      roots={roots}
+      rootId={root?.id}
       fixture={source.kind === 'fixture'}
+      onRoot={switchRoot}
       onGo={go}
       onUp={up}
     />
@@ -167,14 +338,7 @@ export function Files({ size, mode, source }: FilesProps) {
             showDates={mode === 'fullscreen'}
           />
         </div>
-        {selected ? (
-          <FileViewer file={selected} source={source} mode={mode} />
-        ) : (
-          <aside className="w-files-preview--empty">
-            <span>pick a file to read it</span>
-            <span className="w-files-hint">markdown, text, code, images, video, audio</span>
-          </aside>
-        )}
+        {selected && <FileViewer file={selected} source={source} mode={mode} />}
       </div>
     </div>
   )
@@ -237,19 +401,41 @@ function FolderBody({
 
 function Crumbs({
   stack,
-  rootLabel,
+  roots,
+  rootId,
   fixture,
+  onRoot,
   onGo,
   onUp,
 }: {
   stack: string[]
-  rootLabel: string
+  roots: readonly FileRoot[]
+  rootId: string | undefined
   fixture: boolean
+  onRoot: (id: string) => void
   onGo: (index: number) => void
   onUp: () => void
 }) {
+  const active = roots.find((r) => r.id === rootId) ?? roots[0]
+  const rootLabel = active?.label ?? ''
   return (
     <nav className="w-files-crumbs" aria-label="folder">
+      {roots.length > 1 && (
+        <span className="w-files-roots" role="group" aria-label="locations">
+          {roots.map((r) => (
+            <button
+              key={r.id}
+              type="button"
+              className="w-files-root"
+              aria-pressed={r.id === active?.id || undefined}
+              title={r.label}
+              onClick={() => onRoot(r.id)}
+            >
+              {r.label}
+            </button>
+          ))}
+        </span>
+      )}
       {stack.length > 1 && (
         <button type="button" className="w-files-up" onClick={onUp}>
           ‹ up

@@ -4,10 +4,12 @@ import { defaultRosterSource } from '@/internal-apps/agents-manager/frontend/src
 import { DesktopProvider, useDesktop } from '@/wm/desktopStore'
 import { AgentProvider, useAgent, type AgentRun } from './agent/agentStore'
 import { anchorPoint } from './agent/anchors'
+import { EngineConnection } from './agent/EngineConnection'
+import type { EngineClient } from './agent/engineClient'
 import { RosterSourceProvider } from './agent/rosterContext'
 import { subscribeRosterAggregate, type RosterAggregate, type RosterDressing } from './events/bus'
-import { createEngineAgentRun } from './agent/engineAgentRun'
 import { runCommand } from './agent/runCommand'
+import { engineBaseUrl } from './engineConfig'
 import { createSpeechSink, SpeechSinkProvider } from './voice/speechSink'
 import { AgentAvatar, AVATAR_SIZE } from './avatar/AgentAvatar'
 import { Dock } from './chrome/Dock'
@@ -44,28 +46,27 @@ function AgentLayer() {
   useEffect(() => subscribeRosterAggregate(setAggregate), [])
   useEffect(() => roster.start(), [roster])
 
-  const engineUrl = (import.meta.env.VITE_NEXUS_ENGINE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
-  const sink = useMemo(() => createSpeechSink({ baseUrl: engineUrl }), [engineUrl])
-  const engineRun = useMemo(() => createEngineAgentRun({ desktop, baseUrl: engineUrl }), [desktop, engineUrl])
-  const useEngine = import.meta.env.VITE_NEXUS_ENGINE === '1'
+  // Replies are spoken through the engine's /voice/tts (#36); same endpoint as every other client.
+  const sink = useMemo(() => createSpeechSink({ baseUrl: engineBaseUrl() }), [])
 
-  const run: AgentRun = useCallback(
-    (text, agent, meta) =>
-      useEngine
-        ? engineRun(text, agent, meta)
-        : runCommand(text, {
-            desktop,
-            theme,
-            setTheme,
-            moveAvatar: agent.setAnchor,
-            showDock: () => setDockSummon((n) => n + 1),
-          }),
-    [useEngine, engineRun, desktop, theme, setTheme],
-  )
+  const engine = useRef<EngineClient | null>(null)
+  const run: AgentRun = (text, agent, source) => {
+    if (engine.current?.isConnected()) {
+      return engine.current.startRun(text, source).then(() => undefined)
+    }
+    return runCommand(text, {
+      desktop,
+      theme,
+      setTheme,
+      moveAvatar: agent.setAnchor,
+      showDock: () => setDockSummon((n) => n + 1),
+    })
+  }
 
   return (
     <SpeechSinkProvider sink={sink}>
       <AgentProvider run={run} sink={sink}>
+        <EngineConnection handle={engine} />
         <RosterSourceProvider source={roster}>
           <DesktopScreen
             sink={sink}
@@ -114,7 +115,7 @@ function DesktopScreen({ sink, dockSummon, summonDock, dressing }: DesktopScreen
   const previewId = useRef(0)
   const [voice] = useState(() =>
     createVoiceStore({
-      submit: (text) => agent.ask(text, { source: 'voice' }),
+      submit: (text) => agent.ask(text, 'voice'),
       onTranscript: (text) =>
         setSpot({
           open: true,

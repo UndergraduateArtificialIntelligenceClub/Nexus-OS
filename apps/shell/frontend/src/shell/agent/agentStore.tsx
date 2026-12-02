@@ -2,14 +2,15 @@
 // Same external-store pattern as the desktop store. Only the anchor is saved.
 
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
-import type { RunSource } from '@/types/agentEvents'
+import type { AgentStateName, RunSource } from '@/types/agentEvents'
 import type { SpeechSink } from '../voice/speechSink'
 import { isAnchor, type Anchor } from './anchors'
 
-export type AgentStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'error'
+export type AgentStatus = AgentStateName
 
 export interface AgentState {
   status: AgentStatus
+  online: boolean
   reply: string
   /** The last reply was a failure. Outlives the brief `error` status, like the bubble does. */
   replyError: boolean
@@ -34,21 +35,20 @@ const ERROR_MS = 1600
 
 export type AgentStore = ReturnType<typeof createAgentStore>
 
-/** How a request arrived. Becomes the run's `source` once the engine client is wired (INT-1). */
-export interface RunMeta {
-  source: RunSource
-}
-
-/** Turns a request into a reply. Gets the store so it can move the avatar. */
-export type AgentRun = (text: string, agent: AgentStore, meta: RunMeta) => Reply | Promise<Reply>
+/**
+ * Turns a request into a reply. Gets the store so it can move the avatar.
+ * Resolving with nothing means the reply arrives later as an engine event.
+ */
+export type AgentRun = (text: string, agent: AgentStore, source: RunSource) => Reply | Promise<Reply | void>
 
 export interface AgentStoreOptions {
+  /** Speaks replies aloud (#36). Without one, replies are bubble-only. */
   sink?: SpeechSink
 }
 
 export function createAgentStore(run: AgentRun, options: AgentStoreOptions = {}) {
   const sink = options.sink
-  let state: AgentState = { status: 'idle', reply: '', replyError: false, replyId: 0, anchor: loadAnchor() }
+  let state: AgentState = { status: 'idle', online: false, reply: '', replyError: false, replyId: 0, anchor: loadAnchor() }
   const listeners = new Set<() => void>()
   let settle = 0
 
@@ -86,12 +86,11 @@ export function createAgentStore(run: AgentRun, options: AgentStoreOptions = {})
    * Resolves false when the run itself failed (e.g. the engine is unreachable), so
    * voice input can keep the transcript for a retry.
    */
-  const ask = (text: string, meta: Partial<RunMeta> = {}): Promise<boolean> => {
+  const ask = (text: string, source: RunSource = 'text'): Promise<boolean> => {
     if (!text.trim()) return Promise.resolve(false)
-    const full: RunMeta = { source: meta.source ?? 'text' }
-    let result: Reply | Promise<Reply>
+    let result: Reply | Promise<Reply | void>
     try {
-      result = run(text, api, full)
+      result = run(text, api, source)
     } catch {
       say({ text: "couldn't reach the agent. try again.", error: true })
       return Promise.resolve(false)
@@ -104,7 +103,7 @@ export function createAgentStore(run: AgentRun, options: AgentStoreOptions = {})
     set({ status: 'thinking' })
     return result.then(
       (reply) => {
-        say(reply)
+        if (reply) say(reply)
         return true
       },
       () => {
@@ -143,6 +142,13 @@ export function createAgentStore(run: AgentRun, options: AgentStoreOptions = {})
         listeners.delete(listener)
       }
     },
+    setOnline(online: boolean) { set({ online }) },
+    engineState(status: AgentStatus) {
+      // Let reply animation finish when the engine immediately returns to idle.
+      if (status === 'idle' && (state.status === 'speaking' || state.status === 'error')) return
+      if (status !== 'speaking') window.clearTimeout(settle)
+      set({ status })
+    },
     say,
     ask,
     listen,
@@ -169,7 +175,7 @@ export function AgentProvider({ children, run, sink }: { children: ReactNode; ru
   // The store is made once; it always calls the latest `run`.
   const [box] = useState(() => ({ run }))
   box.run = run
-  const [store] = useState(() => createAgentStore((text, agent, meta) => box.run(text, agent, meta), { sink }))
+  const [store] = useState(() => createAgentStore((text, agent, source) => box.run(text, agent, source), { sink }))
   return <AgentContext.Provider value={store}>{children}</AgentContext.Provider>
 }
 

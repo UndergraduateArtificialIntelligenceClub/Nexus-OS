@@ -8,12 +8,12 @@ deterministic behavior instead of hanging a request on model health.
 from __future__ import annotations
 
 import asyncio
-import json
 from typing import Any
 
 import requests
 
 from agent.providers.base import ModelUnavailable
+from agent.providers.catalog import extract_json_object
 
 
 class OllamaModel:
@@ -44,10 +44,7 @@ class OllamaModel:
             response.raise_for_status()
             body = response.json()
             content = body["message"]["content"]
-            parsed = json.loads(content)
-            if not isinstance(parsed, dict):
-                raise ModelUnavailable("ollama returned non-object JSON")
-            return parsed
+            return extract_json_object(content)
         except ModelUnavailable:
             raise
         except Exception as error:  # network, status, decode failures

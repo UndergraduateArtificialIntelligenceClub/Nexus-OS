@@ -30,9 +30,8 @@ export function MenuBar({ onAsk, onToggleTheme }: MenuBarProps) {
       </div>
       <div className="nx-menubar-group">
         <MicButton />
-        {/* The engine isn't connected yet (INT-1); say so instead of faking it. */}
-        <span className="nx-menubar-item" title="The local keyword agent is answering; the engine isn't connected yet">
-          engine local
+        <span className="nx-menubar-item" role="status">
+          engine {state.online ? 'online' : 'offline'}
         </span>
         <button
           type="button"

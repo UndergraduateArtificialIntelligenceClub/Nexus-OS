@@ -3,7 +3,8 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { getMedia, resetInboxForTests } from '@/apps/mediaInbox'
 import { DesktopProvider, createDesktopStore, defaultDesktop, type DesktopState } from '@/wm/desktopStore'
-import { BrowserApp } from './App'
+import { fixtureSource, type BrowserSource } from './source'
+import { BrowserApp, BrowserWorkspace } from './App'
 
 beforeEach(() => {
   localStorage.clear()
@@ -53,17 +54,21 @@ it('searches, opens independent readers, and returns to the search form', async 
   expect(screen.getByText(/search, or open a result/)).toBeVisible()
 })
 
-it('uses the chosen batch size and pages through the remaining fixture URLs', async () => {
+it('uses the source’s page size and follows its continuation cursor', async () => {
   const user = userEvent.setup()
-  renderBrowser()
-
-  const count = screen.getByRole('spinbutton', { name: 'Results per page' })
-  await user.clear(count)
-  await user.type(count, '2')
+  const source: BrowserSource = {
+    ...fixtureSource,
+    search(query, limit, cursor) {
+      expect(limit).toBeUndefined()
+      return fixtureSource.search(query, 2, cursor)
+    },
+  }
+  render(<DesktopProvider><BrowserWorkspace source={source} /></DesktopProvider>)
+  expect(screen.queryByRole('spinbutton')).toBeNull()
   await user.type(screen.getByLabelText(/search the web/i), 'grid{Enter}')
 
   expect(await screen.findByText('2 results')).toBeVisible()
-  await user.click(screen.getByRole('button', { name: 'Next 2 results' }))
+  await user.click(screen.getByRole('button', { name: 'More results' }))
   expect(await screen.findByText('4 results')).toBeVisible()
   expect(screen.getByRole('button', { name: 'End of results' })).toBeDisabled()
 })

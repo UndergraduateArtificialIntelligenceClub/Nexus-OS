@@ -77,7 +77,6 @@ def engine_base(tmp_path_factory):
 def shell_url(engine_base, tmp_path_factory):
     """Build + preview the shell pointed at the test engine."""
     env = os.environ.copy()
-    env["VITE_NEXUS_ENGINE"] = "1"
     env["VITE_NEXUS_ENGINE_URL"] = engine_base
     env["VITE_NEXUS_ROSTER"] = "fixture"
     subprocess.run(["npm", "run", "build"], cwd=SHELL, env=env, check=True, shell=True)

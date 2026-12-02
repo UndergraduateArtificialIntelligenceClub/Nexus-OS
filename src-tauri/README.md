@@ -26,7 +26,7 @@ cd src-tauri
 cargo run
 ```
 
-Requires the Tauri CLI and the React dev server running on port 5173.
+Requires the Tauri CLI and the React dev server running on port 1420.
 
 ## IPC commands (WM)
 

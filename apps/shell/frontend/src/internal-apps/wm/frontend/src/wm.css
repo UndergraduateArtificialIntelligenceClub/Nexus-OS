@@ -39,6 +39,20 @@
   background: var(--accent-soft);
 }
 
+/* Fullscreen: rows in two columns, roomier rows, sticky footer. */
+.w-wm[data-view='full'] .w-wm-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: var(--s-xs) var(--s-lg);
+  flex: 1;
+}
+
+.w-wm[data-view='full'] .w-wm-row {
+  padding: 6px var(--s-sm);
+  font-size: var(--fs-body);
+}
+
 .w-wm-glyph {
   color: var(--accent);
 }

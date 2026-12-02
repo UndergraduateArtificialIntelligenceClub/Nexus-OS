@@ -82,7 +82,7 @@ export type AppMode = 'widget' | 'fullscreen' | 'minimized'
 
 export interface AppProps {
   instanceId: string
-  size: Size        // '1x1' | '2x1' | '1x2' | '2x2' | '4x2'
+  size: Size        // any WxH within the 6×4 grid (e.g. '1x1', '3x2', '6x4'); clamped to the app's minSize and grid bounds
   mode: AppMode
 }
 ```
@@ -94,8 +94,9 @@ export interface AppProps {
 timer: {
   label: 'timer',            // frame label, dock/Spotlight name, agent reply
   glyph: '[t]',              // 3–5 char ASCII mark; must be unique; dock/Spotlight icon
-  sizes: ['1x1', '2x1'],     // every size you have a real layout for
-  defaultSize: '1x1',        // what "open timer" places first
+  sizes: ['1x1', '2x1'],     // named layout presets offered in Spotlight & quick-resize (PresetSize[])
+  defaultSize: '1x1',        // any WxH within the grid (Size)
+  minSize: { w: 1, h: 1 },   // minimum cell footprint; defaults to 1x1
   aliases: ['timer', 'countdown', 'stopwatch'],  // words the agent matches on
   fullscreen: false,         // true only if you ship a fullscreen layout
   phase: 'mvp',              // 'mvp' | 'later'
@@ -109,7 +110,8 @@ Field effects, so you choose deliberately:
 |---|---|
 | `label` | AsciiFrame corner label, dock chip, Spotlight row, agent replies ("closed timer.") |
 | `glyph` | Dock chip icon, Spotlight glyph column, key hints |
-| `sizes` | Spotlight size chips, store `resize`/`nearestSize` behavior, agent "make it bigger" |
+| `sizes` | Named layout presets: Spotlight size chips & quick-resize controls; `store.resize`/`nearestSize` clamp arbitrary requests to presets + grid |
+| `minSize` | Smallest cell footprint the app renders at (default `1x1`); users can free-resize up to the `6×4` grid |
 | `aliases` | Agent keyword matching (`parseCommand`) and Spotlight prefix search |
 | `fullscreen` | Enables ⌘/Ctrl+Enter fullscreen, the dock's `f` key, double-click on your label |
 
@@ -138,6 +140,8 @@ a `2x2` may not be square:
 | `2x2` | 336×336 | Full content: charts, editors, player |
 | `4x2` | 688×336 | Wide surfaces: terminal, dashboards, readers |
 
+Any `WxH` footprint within the 6×4 grid is legal — `sizeDims('3x2')` → `{w: 3, h: 2}`. Widgets render at their exact cell span, and `WidgetTemplate` maps an arbitrary (non-preset) size to the closest designed preset bucket (`sizeBucket`), so a `3x2` instance shows your `2x2` content. `nearestSize` / `allowsSize` in the registry clamp requests to the app's `minSize` and the grid bounds.
+
 Two accepted approaches — pick one per app:
 
 1. **Map the size prop to layouts** (clock's way): `size === '2x2' ? <FullView/> : <CompactView/>`.
@@ -150,9 +154,10 @@ content (dials, avatars) instead of pinning it to a corner. Small windows also z
 the whole grid down (fit-scale), so never hardcode against raw viewport pixels;
 measure your own box.
 
-The `WidgetTemplate` *(planned P1)* formalizes this with a `sizes → content`
-mapping, an empty state, and per-size density; until then, apply the mapping by hand
-like the clock does.
+`WidgetTemplate` formalizes this with a `sizes → content` mapping, an empty state,
+and per-size density. Arbitrary sizes resolve to the closest designed preset bucket
+(`sizeBucket`), so a `3x2` widget renders its `2x2` content instead of going blank.
+Type `content` as `Partial<Record<PresetSize | Size, ReactNode>>`.
 
 ---
 
@@ -254,9 +259,12 @@ engine client (#41).
 
 Declare `fullscreen: true` only if you design the view:
 
-- `AppTemplate` *(planned P1)* provides the fullscreen header row (label + your
-  actions) — this is **app content**, not window chrome.
-- Esc-to-exit and the same-path return-to-cell animation are the shell's job.
+- `AppTemplate` provides the fullscreen header row: app glyph + label, a minimize
+  (`_`) chip, and an Esc/back button — this is **app content**, not window chrome.
+  The shell draws the panel border and leaves `88px` of clearance on the avatar edge,
+  so don't pin controls to the panel's outer edges.
+- Esc-to-exit (or the back button) and the same-path return-to-cell animation are the
+  shell's job.
 - Your instance is **not remounted** when entering/leaving fullscreen — state
   survives by design.
 - Fullscreen density is different: 2–3 columns of real content, generous spacing,
@@ -267,7 +275,7 @@ Declare `fullscreen: true` only if you design the view:
 ## 8. Media & info widgets (images, video, articles, search)
 
 Nexus has no browser: all fetched information arrives as widgets. Build them from
-the media kit *(planned P1–P2, plan §3.G)*:
+the media kit (plan §3.G):
 
 - `MediaSurface` — fits media into your cell (`cover`/`contain`), caption + source
   slots.
@@ -275,9 +283,18 @@ the media kit *(planned P1–P2, plan §3.G)*:
   async surface; no custom skeletons.
 - `SourceBadge` — attribution/citation is mandatory for fetched content.
 - `useMediaLifecycle` — lazy decode; pause video when minimized/offscreen.
+- `VideoPlayer` accepts `embedUrl` and auto-resolves YouTube (`watch`, `shorts`,
+  `embed`, `live`, `youtu.be`) and Vimeo watch URLs to nocookie/player embed URLs via
+  `resolveEmbedUrl`. When an embed URL is present it renders an iframe with a title +
+  meta bar; otherwise it plays the raw `src`.
+- `WidgetPayload` video entries carry `embedUrl?` and `title?` alongside `src`,
+  `poster` and `source`.
 - The engine delivers typed payloads (`run.response.widgets`, plan §6.3):
-  `image | video | article | search`. Your widget maps a payload to a layout —
-  don't parse raw HTML, don't hit the network directly from the widget.
+  `image | video | article | search`. Search results can be inferred into a video,
+  image, or article widget (`_infer_media_widget`), and the shell routes any media
+  payload into the right widget via `presentInWidget` (making room by minimizing idle
+  widgets, then restoring the preserved app's fullscreen). Your widget maps a payload
+  to a layout — don't parse raw HTML, don't hit the network directly from the widget.
 
 Sizing rules: `cover` crops, `contain` letterboxes on `--surface` with the dot
 texture; captions wrap in Bubble text; the frame stays the standard paper surface.
@@ -286,10 +303,11 @@ texture; captions wrap in Bubble text; the frame stays the standard paper surfac
 
 ## 9. Agent & keyboard integration
 
-- **Ask-driven opening:** the agent (keyword parser today, engine later) matches your
-  `aliases`. Choose real words: `['timer', 'countdown', 'stopwatch']`. The agent can
-  open, resize ("make the timer bigger"), minimize and fullscreen your app using
-  only the registry — no per-app agent code needed.
+- **Ask-driven opening:** the agent matches your `aliases`. Choose real words:
+  `['timer', 'countdown', 'stopwatch']`. The agent can open, resize ("make the timer
+  bigger", "make the timer 3x2"), minimize, shut/quit/exit, and fullscreen your app
+  using only the registry — no per-app agent code needed. Custom `WxH` sizes parse
+  from free text (`3x2`, `3 by 2`) and clamp to the grid and your `minSize`.
 - **Per-app agent actions** (apps declaring custom verbs) are deferred behind the
   Automations design (`AppDef.actions`, commented out in `apps/types.ts`) — don't
   invent your own channel.

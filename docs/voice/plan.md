@@ -50,7 +50,7 @@ Recognition lives in a small wrapper, so the rest of the shell never touches `Sp
 - State: `idle | listening | preview | submitting | error`, plus `{ transcript, interim, error? }`.
 - `listening` mirrors to `agent.listen()`; leaving it calls `agent.stopListening()`.
 - `preview` → Enter: `submit()`; Esc: `cancel()` (back to idle, nothing sent).
-- `submit()` → `agent.ask(transcript, { source: 'voice' })`. On a rejected run → `error: 'engine-unreachable'`, keeping the transcript (Retry / Edit).
+- `submit()` → `agent.ask(transcript, 'voice')`. On a rejected run → `error: 'engine-unreachable'`, keeping the transcript (Retry / Edit).
 - Barge-in hook: `start()` calls `speechSink.stop()` when a sink is registered (#36). It's a no-op until then.
 
 **`src/shell/chrome/MicButton.tsx`**: replaces the MenuBar "mic off" span.
@@ -73,7 +73,7 @@ Recognition lives in a small wrapper, so the rest of the shell never touches `Sp
 
 - `speechInput.test.ts`: unsupported when there's no constructor; interim → final; each error code → its mapped kind; `no-speech` → idle; `cancel()` aborts without a result; watchdog fires.
 - `voiceStore.test.ts`: idle → listening → preview → submitting → idle; Esc in preview sends nothing; a rejected run → `engine-unreachable` with the transcript kept; `agent.listen()` / `stopListening()` called; `speechSink.stop()` called on start when a sink is registered.
-- `MicButton.test.tsx`: click and push-to-talk; label and tooltip per state; Spotlight opens prefilled; Enter → `ask(text, { source: 'voice' })`.
+- `MicButton.test.tsx`: click and push-to-talk; label and tooltip per state; Spotlight opens prefilled; Enter → `ask(text, 'voice')`.
 - `agentStore` test: `listen()` sets `listening`; `ask` passes `meta` through.
 
 ### 2.4 Acceptance mapping
@@ -109,4 +109,4 @@ interface SpeechSink {
 - **Implemented on `voice-tts`:** sink + Settings mute + `agentStore.say()` waits on playback; barge-in via `beforeListen`. Engine route `POST /api/v1/voice/tts` (Piper / edge / none / fixture). Details: [`tts-loop-plan.md`](tts-loop-plan.md).
 - Degraded mode: on a failed or timed-out `/voice/tts`, or when muted, `speak()` resolves immediately and the reply bubble stays.
 
-**#37 mocked-edge pipeline test:** **Implemented** as `src/shell/voice/voiceLoop.test.ts` + `tests/systems/test_voice_loop.py`. Manual checklist: [`loop-checklist.md`](loop-checklist.md). Latency script: `scripts/voice-bench/loop.py`. Opt-in live engine path: `VITE_NEXUS_ENGINE=1` (`engineAgentRun.ts`) until INT-1 (#41).
+**#37 mocked-edge pipeline test:** **Implemented** as `src/shell/voice/voiceLoop.test.ts` + `tests/systems/test_voice_loop.py`. Manual checklist: [`loop-checklist.md`](loop-checklist.md). Latency script: `scripts/voice-bench/loop.py`. Runs go through the shell's live engine session (`EngineConnection` / `engineClient`) whenever it is connected.

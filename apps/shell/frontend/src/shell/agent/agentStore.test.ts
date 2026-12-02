@@ -34,19 +34,19 @@ describe('ask', () => {
     const run = vi.fn<AgentRun>(() => ({ text: 'ok' }))
     const agent = createAgentStore(run)
     await agent.ask('open notes')
-    await agent.ask('open the browser', { source: 'voice' })
-    expect(run.mock.calls[0][2]).toEqual({ source: 'text' })
-    expect(run.mock.calls[1][2]).toEqual({ source: 'voice' })
+    await agent.ask('open the browser', 'voice')
+    expect(run.mock.calls[0][2]).toBe('text')
+    expect(run.mock.calls[1][2]).toBe('voice')
   })
 
   it('resolves true for a reply, false when the run fails', async () => {
     const agent = createAgentStore((text) => (text === 'fail' ? Promise.reject(new Error('down')) : Promise.resolve({ text: 'ok' })))
-    const pending = agent.ask('hello', { source: 'voice' })
+    const pending = agent.ask('hello', 'voice')
     expect(agent.getState().status).toBe('thinking')
     await expect(pending).resolves.toBe(true)
     expect(agent.getState().status).toBe('speaking')
 
-    await expect(agent.ask('fail', { source: 'voice' })).resolves.toBe(false)
+    await expect(agent.ask('fail', 'voice')).resolves.toBe(false)
     expect(agent.getState()).toMatchObject({ status: 'error', replyError: true })
   })
 
