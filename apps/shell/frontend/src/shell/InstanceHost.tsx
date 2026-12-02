@@ -88,6 +88,7 @@ function InstanceView({ instance: it, delay, onFocus, onFullscreen, onExited }: 
         phase={it.exiting ? 'exit' : 'enter'}
         delay={delay}
         label={label}
+        variant={it.mode === 'fullscreen' ? 'panel' : 'widget'}
         moveKey={`${it.col},${it.row},${it.size},${it.mode}`}
         onExited={onExited}
       >

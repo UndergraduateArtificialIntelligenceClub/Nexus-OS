@@ -8,22 +8,24 @@ import type { SearchPayload } from '@/internal-apps/browser/frontend/src/source'
 // restores it if newer. Without the engine the cache alone keeps the layout.
 
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { getApp, isAppId, nearestSize, type AppId } from '@/apps/registry'
+import { allowsSize, getApp, isAppId, nearestSize, type AppId } from '@/apps/registry'
 import type { ResultSet } from '@/internal-apps/search-results/fixtures'
 import type { SearchResult } from '@/types/search'
 import type { AppMode } from '@/apps/types'
 import {
   COLS,
   ROWS,
-  SIZE_DIMS,
   SIZE_ORDER,
+  clampSize,
   findSlot,
   fits,
   intersecting,
   isSize,
   pack,
+  sizeDims,
   subscribeGridDensity,
   type Placement,
+  type PresetSize,
   type Size,
   type Slot,
 } from './layout'
@@ -138,8 +140,13 @@ export function createDesktopStore(initial: DesktopState) {
   const resolveSize = (appId: AppId, current: Size, req: SizeRequest): Size => {
     if (req !== 'up' && req !== 'down') return nearestSize(appId, req)
     const sizes = [...getApp(appId).sizes].sort((a, b) => SIZE_ORDER.indexOf(a) - SIZE_ORDER.indexOf(b))
-    const idx = sizes.indexOf(current)
-    return sizes[Math.min(sizes.length - 1, Math.max(0, idx + (req === 'up' ? 1 : -1)))]
+    const idx = sizes.indexOf(current as PresetSize)
+    if (idx !== -1) {
+      return sizes[Math.min(sizes.length - 1, Math.max(0, idx + (req === 'up' ? 1 : -1)))]
+    }
+    const d = sizeDims(current)
+    const nextW = req === 'up' ? Math.min(COLS, d.w + 1) : Math.max(1, d.w - 1)
+    return nearestSize(appId, `${nextW}x${d.h}` as Size)
   }
 
   // --- commands ---
@@ -221,10 +228,10 @@ export function createDesktopStore(initial: DesktopState) {
 
   /** Drag-resize: set an exact size, in place. Never rearranges the desk. */
   const setSize = (appId: AppId, size: Size): string => {
-    const { label, sizes } = getApp(appId)
+    const { label } = getApp(appId)
     const it = find(appId)
     if (!it) return `${label} isn't open.`
-    if (!sizes.includes(size)) return `${label} can't be ${size}.`
+    if (!allowsSize(appId, size)) return `${label} can't be ${size}.`
     if (size === it.size) return `${label} is already ${size}.`
     if (it.mode === 'minimized') {
       update([{ ...it, size }])
@@ -294,7 +301,7 @@ export function createDesktopStore(initial: DesktopState) {
     if (!it) return `${label} isn't open.`
     if (it.mode === 'minimized') return `${label} is minimized — restore it first.`
     if (it.mode === 'fullscreen') return `${label} is fullscreen right now.`
-    const d = SIZE_DIMS[it.size]
+    const d = sizeDims(it.size)
     const target = {
       col: Math.max(0, Math.min(COLS - d.w, col)),
       row: Math.max(0, Math.min(ROWS - d.h, row)),
@@ -430,13 +437,14 @@ export function sanitizeDesktop(raw: unknown): DesktopState | null {
     if (!r || typeof r !== 'object') continue
     const { id, appId, size, col, row, mode } = r as Record<string, unknown>
     if (typeof id !== 'string' || !isAppId(appId) || seen.has(appId)) continue
-    if (!isSize(size) || !getApp(appId).sizes.includes(size)) continue
+    if (!isSize(size)) continue
+    const clampedSize = nearestSize(appId, clampSize(size))
     if (!Number.isInteger(col) || !Number.isInteger(row)) continue
     seen.add(appId)
     instances.push({
       id,
       appId,
-      size,
+      size: clampedSize,
       col: col as number,
       row: row as number,
       mode: MODES.includes(mode as AppMode) ? (mode as AppMode) : 'widget',

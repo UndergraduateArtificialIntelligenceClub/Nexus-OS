@@ -2,10 +2,12 @@ import { SearchHit } from '@/internal-apps/search-results/SearchHit'
 import { isTauri } from '@tauri-apps/api/core'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { createPortal } from 'react-dom'
-import { showInWidget } from '@/apps/mediaInbox'
+import { presentInWidget, showInWidget } from '@/apps/mediaInbox'
 import type { AppProps } from '@/apps/types'
 import { ArticleReader, Button, IconButton, Label, MediaStates, MediaSurface, Panel, SearchField, Text, VideoPlayer, useDesktopCommands } from '@/ui'
+import { resolveEmbedUrl } from '@/ui/media/VideoPlayer'
+import { useDesktop } from '@/wm/desktopStore'
+import { sizeDims } from '@/wm/layout'
 import { agentSearch } from './agentSearch'
 import { retrievalSource } from './retrievalSource'
 import { fixtureSource, type BrowserSource, type ReadPayload, type SearchPayload } from './source'
@@ -62,6 +64,7 @@ export function BrowserWorkspace({
   consumeSearch,
 }: WorkspaceProps) {
   const commands = useDesktopCommands()
+  const { store: desktop } = useDesktop()
   const [query, setQuery] = useState('')
   const [session, setSession] = useState<SearchSession | null>(null)
   const [hits, setHits] = useState<Hit[]>([])
@@ -70,6 +73,7 @@ export function BrowserWorkspace({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [readers, setReaders] = useState<OpenReader[]>([])
+  const [routedLabel, setRoutedLabel] = useState('')
   const sequence = useRef(0)
   const readerId = useRef(0)
   const resultsList = useRef<HTMLOListElement>(null)
@@ -81,6 +85,71 @@ export function BrowserWorkspace({
       mounted.current = false
     }
   }, [])
+
+  async function presentBestResult(term: string, items: Hit[]) {
+    if (!items.length || source === fixtureSource) return
+    const q = term.toLowerCase()
+    const wantsVideo = /\b(video|youtube|yt|watch|clip|tutorial|trailer)\b/.test(q)
+    const wantsImage = /\b(image|images|photo|photos|picture|wallpaper|diagram|logo|png|jpg)\b/.test(q)
+    const wantsReport = /\b(report|summary|compare|comparison|research|analysis|overview)\b/.test(q)
+
+    const videoHit = items.find((h) => resolveEmbedUrl(h.url) || /\.(?:mp4|webm|mov)(?:$|[?#])/i.test(h.url))
+    if (videoHit && (wantsVideo || resolveEmbedUrl(videoHit.url))) {
+      const embedUrl = resolveEmbedUrl(videoHit.url) ?? undefined
+      presentInWidget(
+        { kind: 'video', src: videoHit.url, embedUrl, title: videoHit.title, source: videoHit.source },
+        desktop,
+        'browser',
+      )
+      if (mounted.current) setRoutedLabel(`playing "${videoHit.title}" in video widget`)
+      return
+    }
+
+    const imageHit = items.find((h) => /\.(?:png|jpe?g|gif|webp|svg)(?:$|[?#])/i.test(h.url))
+    if (imageHit && wantsImage) {
+      presentInWidget(
+        { kind: 'image', src: imageHit.url, alt: imageHit.title, source: imageHit.source },
+        desktop,
+        'browser',
+      )
+      if (mounted.current) setRoutedLabel(`showing "${imageHit.title}" in reader widget`)
+      return
+    }
+
+    if (wantsReport) {
+      presentInWidget(
+        {
+          kind: 'article',
+          title: `Report: ${term}`,
+          blocks: [
+            { kind: 'heading', level: 1, text: term },
+            ...items.slice(0, 5).flatMap((hit) => [
+              { kind: 'heading' as const, level: 2 as const, text: `${hit.title} (${hit.source})` },
+              { kind: 'paragraph' as const, text: hit.snippet || hit.url },
+            ]),
+          ],
+          evidenceRefs: items.slice(0, 5).map((h) => h.url),
+        },
+        desktop,
+        'browser',
+      )
+      if (mounted.current) setRoutedLabel('synthesized report opened in reader widget')
+      return
+    }
+
+    // Default smart presentation for agent-initiated searches: open top readable article in Reader.
+    const first = items[0]
+    try {
+      const opened = await source.open(first.url)
+      if (!mounted.current) return
+      if (opened.kind === 'article' || opened.kind === 'video' || opened.kind === 'image') {
+        presentInWidget(opened, desktop, 'browser')
+        setRoutedLabel(`opened "${first.title}" in ${opened.kind === 'video' ? 'video' : 'reader'} widget`)
+      }
+    } catch {
+      // Top link couldn't be extracted; the Browser result list remains usable.
+    }
+  }
 
   async function load(term: string, next?: string, agent = false, received?: SearchPayload) {
     const version = ++sequence.current
@@ -94,6 +163,7 @@ export function BrowserWorkspace({
       setHits([])
       setCursor(undefined)
       setNotice('')
+      setRoutedLabel('')
     }
 
     try {
@@ -119,6 +189,10 @@ export function BrowserWorkspace({
       })
       setCursor(page.cursor)
       setNotice(page.notice ?? '')
+
+      if (!next && page.results.length > 0 && source === retrievalSource) {
+        void presentBestResult(term, page.results)
+      }
 
       if (next) {
         requestAnimationFrame(() => {
@@ -193,24 +267,20 @@ export function BrowserWorkspace({
     )
   }
 
+  const wide = sizeDims(size).w >= 3 || mode === 'fullscreen'
+
   return (
-    <div className="w-browser" data-wide={size === '4x2' || mode === 'fullscreen' || undefined}>
-      {session ? (
-        <Button className="w-browser-back" onClick={closeResults}>
-          Close results
-        </Button>
-      ) : (
-        <>
-          {searchForm()}
-          <p className="w-browser-note">
-            search, or open a result —{' '}
-            {source === fixtureSource ? 'offline sample results.' : 'connected to the local retrieval engine.'}
-          </p>
-        </>
+    <div className="w-browser" data-wide={wide || undefined}>
+      {searchForm()}
+      {!session && (
+        <p className="w-browser-note">
+          search, or open a result —{' '}
+          {source === fixtureSource ? 'offline sample results.' : 'agent analyzes results and opens the best widget.'}
+        </p>
       )}
 
-      {createPortal(
-        <div className="bw-workspace">
+      {(session || readers.length > 0) && (
+        <div className="bw-workspace" data-has-readers={readers.length > 0 || undefined}>
           {session && (
             <Panel flush className="bw-window bw-results" aria-label="Search results window">
               <header className="bw-chrome">
@@ -220,7 +290,7 @@ export function BrowserWorkspace({
 
               <div className="bw-result-head">
                 <h2>{session.query}</h2>
-                {searchForm()}
+                {routedLabel && <p className="bw-routed" role="status">{routedLabel}</p>}
               </div>
 
               {notice && <Text className="bw-message">{notice}</Text>}
@@ -312,8 +382,7 @@ export function BrowserWorkspace({
               })}
             </div>
           )}
-        </div>,
-        document.body,
+        </div>
       )}
     </div>
   )
@@ -351,9 +420,11 @@ function ReaderContent({
         <VideoPlayer
           className="w-browser-player"
           src={payload.src}
+          embedUrl={payload.embedUrl}
+          title={payload.title}
           poster={payload.poster}
           source={payload.source}
-          density={size === '2x1' && mode !== 'fullscreen' ? 'min' : 'full'}
+          density={sizeDims(size).h === 1 && mode !== 'fullscreen' ? 'min' : 'full'}
           mode={mode}
         />
       )

@@ -4,8 +4,8 @@
 // The checks walk cells directly instead of calling layout.ts helpers, so they
 // don't share bugs with the code they verify.
 
-import { getApp } from '@/apps/registry'
-import { COLS, ROWS, SIZE_DIMS } from '../layout'
+import { allowsSize, getApp } from '@/apps/registry'
+import { COLS, ROWS, sizeDims } from '../layout'
 import { loadDesktop, type AppInstance, type DesktopState } from '../desktopStore'
 
 const live = (s: DesktopState) => s.instances.filter((i) => !i.exiting)
@@ -21,7 +21,7 @@ export function checkInvariants(state: DesktopState): string[] {
   // 1 + 2. Bounds and overlaps.
   const owner = new Map<string, AppInstance>()
   for (const it of onGrid(state)) {
-    const d = SIZE_DIMS[it.size]
+    const d = sizeDims(it.size)
     if (!d) continue // reported as an illegal size below
     if (it.col < 0 || it.row < 0 || it.col + d.w > COLS || it.row + d.h > ROWS) {
       errors.push(`out of bounds: ${label(it)} on a ${COLS}x${ROWS} grid`)
@@ -35,9 +35,9 @@ export function checkInvariants(state: DesktopState): string[] {
       }
   }
 
-  // 3. Every live instance (minimized too) has a size its app declares.
+  // 3. Every live instance (minimized too) has a legal size within grid bounds.
   for (const it of live(state)) {
-    if (!getApp(it.appId).sizes.includes(it.size)) errors.push(`illegal size: ${label(it)}`)
+    if (!allowsSize(it.appId, it.size)) errors.push(`illegal size: ${label(it)}`)
   }
 
   // 4. Unique ids, and at most one live instance per app.

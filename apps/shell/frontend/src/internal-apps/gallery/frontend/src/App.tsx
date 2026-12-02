@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { useDesktopCommands, useDesktopInstances } from '@/ui'
 import { APP_IDS, getApp, type AppId } from '@/apps/registry'
 import type { AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
 import './gallery.css'
 
 // The app gallery: every app the shell knows, as tiles. Opening one is a desk
@@ -34,7 +35,8 @@ export function GalleryApp({ size, mode }: AppProps) {
     )
   }
 
-  if (size === '1x2') {
+  const { w, h } = sizeDims(size)
+  if (w === 1 && h >= 2) {
     // Tall and narrow: glyph chips only.
     return (
       <div className="w-gallery" data-view="strip">
@@ -47,7 +49,7 @@ export function GalleryApp({ size, mode }: AppProps) {
     )
   }
 
-  const cols = size === '2x1' ? 2 : size === '2x2' ? 3 : 5
+  const cols = w === 1 ? 1 : w === 2 && h === 1 ? 2 : w >= 3 ? Math.min(5, w + 1) : 3
   return (
     <div className="w-gallery" data-view="grid">
       <ul className="w-gallery-grid" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)` }}>

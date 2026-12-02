@@ -17,7 +17,7 @@ import { ToolsApp } from '@/internal-apps/tools/frontend/src/App'
 import { ReaderApp } from '@/internal-apps/reader/frontend/src/App'
 import { VideoApp } from '@/internal-apps/video/frontend/src/App'
 import { WmApp } from '@/internal-apps/wm/frontend/src/App'
-import { SIZE_ORDER, type Size } from '@/wm/layout'
+import { COLS, ROWS, isSize, makeSize, sizeDims, type Size } from '@/wm/layout'
 import type { AppDef } from './types'
 
 export const APPS = {
@@ -205,14 +205,25 @@ export function getApp(id: AppId): AppDef {
   return APPS[id]
 }
 
-/** The supported size closest to the one asked for (ties go to the larger one). */
+export function minDims(id: AppId): { w: number; h: number } {
+  const def = getApp(id) as AppDef
+  return def.minSize ?? { w: 1, h: 1 }
+}
+
+/** True when `size` fits the active grid and meets this app's minimum dimensions. */
+export function allowsSize(id: AppId, size: Size): boolean {
+  if (!isSize(size)) return false
+  const { w, h } = sizeDims(size)
+  const min = minDims(id)
+  return w >= min.w && h >= min.h && w <= COLS && h <= ROWS
+}
+
+/** Clamp a requested WxH size into the valid bounds for `id` on the current grid. */
 export function nearestSize(id: AppId, wanted: Size): Size {
-  const { sizes } = getApp(id)
-  if (sizes.includes(wanted)) return wanted
-  const target = SIZE_ORDER.indexOf(wanted)
-  return [...sizes].sort(
-    (a, b) =>
-      Math.abs(SIZE_ORDER.indexOf(a) - target) - Math.abs(SIZE_ORDER.indexOf(b) - target) ||
-      SIZE_ORDER.indexOf(b) - SIZE_ORDER.indexOf(a),
-  )[0]
+  const { w, h } = sizeDims(wanted)
+  const min = minDims(id)
+  return makeSize(
+    Math.min(COLS, Math.max(min.w, w)),
+    Math.min(ROWS, Math.max(min.h, h)),
+  )
 }

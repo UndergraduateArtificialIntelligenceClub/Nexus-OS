@@ -70,11 +70,13 @@ export function setGridDensity(next: GridDensity): void {
 export const CELL = 160
 export const GAP = 16
 
-/** Widget footprint in cells, written columns x rows. */
-export type Size = '1x1' | '2x1' | '1x2' | '2x2' | '4x2'
-/** Smallest to largest. */
-export const SIZE_ORDER: Size[] = ['1x1', '2x1', '1x2', '2x2', '4x2']
-export const SIZE_DIMS: Record<Size, { w: number; h: number }> = {
+/** Named design buckets apps use as layout breakpoints. */
+export type PresetSize = '1x1' | '2x1' | '1x2' | '2x2' | '4x2'
+/** Widget footprint in cells, written columns x rows (any WxH within the grid). */
+export type Size = `${number}x${number}`
+/** Smallest to largest preset sizes. */
+export const SIZE_ORDER: PresetSize[] = ['1x1', '2x1', '1x2', '2x2', '4x2']
+export const SIZE_DIMS: Record<PresetSize, { w: number; h: number }> = {
   '1x1': { w: 1, h: 1 },
   '2x1': { w: 2, h: 1 },
   '1x2': { w: 1, h: 2 },
@@ -82,7 +84,47 @@ export const SIZE_DIMS: Record<Size, { w: number; h: number }> = {
   '4x2': { w: 4, h: 2 },
 }
 
-export const isSize = (v: unknown): v is Size => typeof v === 'string' && v in SIZE_DIMS
+const SIZE_RE = /^([1-9]\d*)x([1-9]\d*)$/
+const MAX_SPAN = 12
+
+export function parseSize(v: unknown): { w: number; h: number } | null {
+  if (typeof v !== 'string') return null
+  if (v in SIZE_DIMS) return SIZE_DIMS[v as PresetSize]
+  const match = SIZE_RE.exec(v)
+  if (!match) return null
+  const w = Number(match[1])
+  const h = Number(match[2])
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 || w > MAX_SPAN || h > MAX_SPAN) {
+    return null
+  }
+  return { w, h }
+}
+
+export function sizeDims(size: Size): { w: number; h: number } {
+  return parseSize(size) ?? { w: 1, h: 1 }
+}
+
+export function makeSize(w: number, h: number): Size {
+  return `${Math.max(1, Math.round(w))}x${Math.max(1, Math.round(h))}`
+}
+
+export function clampSize(size: Size, maxW = COLS, maxH = ROWS): Size {
+  const d = sizeDims(size)
+  return makeSize(Math.min(maxW, Math.max(1, d.w)), Math.min(maxH, Math.max(1, d.h)))
+}
+
+/** Map any arbitrary WxH footprint onto the closest responsive layout preset. */
+export function sizeBucket(size: Size): PresetSize {
+  if (size in SIZE_DIMS) return size as PresetSize
+  const { w, h } = sizeDims(size)
+  if (w === 1 && h === 1) return '1x1'
+  if (w >= 3 && h >= 2) return '4x2'
+  if (w >= 2 && h >= 2) return '2x2'
+  if (w > h) return '2x1'
+  return '1x2'
+}
+
+export const isSize = (v: unknown): v is Size => parseSize(v) !== null
 
 export interface Slot {
   col: number
@@ -137,7 +179,7 @@ function occupancy(items: Placement[], excludeId?: string) {
   const grid = Array.from({ length: ROWS }, () => Array<boolean>(COLS).fill(false))
   for (const it of items) {
     if (it.id === excludeId) continue
-    const d = SIZE_DIMS[it.size]
+    const d = sizeDims(it.size)
     for (let r = it.row; r < Math.min(ROWS, it.row + d.h); r++)
       for (let c = it.col; c < Math.min(COLS, it.col + d.w); c++) grid[r][c] = true
   }
@@ -145,7 +187,7 @@ function occupancy(items: Placement[], excludeId?: string) {
 }
 
 export function fits(items: Placement[], size: Size, slot: Slot, excludeId?: string) {
-  const d = SIZE_DIMS[size]
+  const d = sizeDims(size)
   if (slot.col < 0 || slot.row < 0 || slot.col + d.w > COLS || slot.row + d.h > ROWS) return false
   const grid = occupancy(items, excludeId)
   for (let r = slot.row; r < slot.row + d.h; r++)
@@ -163,7 +205,10 @@ export function findSlot(items: Placement[], size: Size, excludeId?: string, pre
 
 /** Re-places every item, biggest first. Returns null if they can't all fit. */
 export function pack<T extends Placement>(items: T[]): T[] | null {
-  const area = (p: Placement) => SIZE_DIMS[p.size].w * SIZE_DIMS[p.size].h
+  const area = (p: Placement) => {
+    const d = sizeDims(p.size)
+    return d.w * d.h
+  }
   const placed: T[] = []
   for (const it of [...items].sort((a, b) => area(b) - area(a))) {
     const slot = findSlot(placed, it.size)
@@ -175,10 +220,10 @@ export function pack<T extends Placement>(items: T[]): T[] | null {
 
 /** Items whose cells intersect a w×h widget dropped at `slot` (the drag blockers). */
 export function intersecting<T extends Placement>(items: T[], size: Size, slot: Slot, excludeId?: string): T[] {
-  const d = SIZE_DIMS[size]
+  const d = sizeDims(size)
   return items.filter((it) => {
     if (it.id === excludeId) return false
-    const o = SIZE_DIMS[it.size]
+    const o = sizeDims(it.size)
     return it.col < slot.col + d.w && slot.col < it.col + o.w && it.row < slot.row + d.h && slot.row < it.row + o.h
   })
 }

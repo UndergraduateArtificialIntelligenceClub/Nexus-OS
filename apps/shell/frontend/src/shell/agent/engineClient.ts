@@ -51,7 +51,7 @@ export interface EngineSettingsView {
 
 /** A partial PUT /api/v1/settings body: omitted fields keep their value. */
 export type EngineSettingsPatch = {
-  model_provider?: 'none' | 'ollama' | 'openai'
+  model_provider?: string
   model_name?: string
   model_base_url?: string
   model_timeout_seconds?: number
@@ -65,6 +65,17 @@ export type EngineSettingsPatch = {
   auto_approve_reversible_write?: boolean
   auto_approve_network_tools?: boolean
   approval_ttl_seconds?: number
+}
+
+export interface ProviderPreset {
+  id: string
+  label: string
+  protocol: string
+  kind: 'none' | 'local' | 'cloud'
+  default_base_url: string
+  default_model: string
+  requires_api_key: boolean
+  suggested_models: string[]
 }
 
 export interface EngineClientOptions {
@@ -217,6 +228,20 @@ export function createEngineClient(options: EngineClientOptions = {}) {
     /** Apply + persist settings changes; rejects with EngineError on a refused change. */
     putSettings: (patch: EngineSettingsPatch) =>
       request<{ settings: EngineSettingsView }>('PUT', '/settings', patch).then((body) => body.settings),
+
+    /** OpenCode-style provider catalog + live model discovery. */
+    listProviders: () =>
+      request<{ providers: ProviderPreset[] }>('GET', '/providers').then((body) => body.providers),
+
+    discoverModels: (provider?: string, baseUrl?: string) => {
+      const params = new URLSearchParams()
+      if (provider) params.set('provider', provider)
+      if (baseUrl) params.set('base_url', baseUrl)
+      const q = params.toString()
+      return request<{ provider: string; models: string[] }>('GET', `/providers/models${q ? `?${q}` : ''}`).then(
+        (body) => body.models,
+      )
+    },
 
     /** Require approval for a tool, or clear that override. Tighten-only: clearing
      *  never loosens a tool whose policy already requires approval. */

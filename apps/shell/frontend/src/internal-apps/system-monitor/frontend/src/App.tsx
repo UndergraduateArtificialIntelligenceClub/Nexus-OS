@@ -1,7 +1,7 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
 import { useEffect, useState } from 'react'
 import type { AppMode, AppProps } from '@/apps/types'
-import type { Size } from '@/wm/layout'
+import { sizeDims, type Size } from '@/wm/layout'
 import { AsciiMeter, MediaStates } from '@/ui'
 import './sysmon.css'
 
@@ -79,18 +79,20 @@ export function SystemMonitorView({
   mode?: AppMode
   readings: Readings | null
 }) {
+  const { w, h } = sizeDims(size)
+  const isTiny = w === 1 && h === 1 && mode !== 'fullscreen'
   if (!readings) {
     return (
       <MediaStates
         state="empty"
         className="nx-sysmon-empty"
-        emptyHint={size === '1x1' && mode !== 'fullscreen' ? 'no telemetry yet' : 'no telemetry yet — the system backend is not connected'}
+        emptyHint={isTiny ? 'no telemetry yet' : 'no telemetry yet — the system backend is not connected'}
       />
     )
   }
 
-  // Fullscreen gives the meters the whole stage: draw them long.
-  const width = mode === 'fullscreen' ? 60 : size === '1x1' ? 6 : 22
+  // Fullscreen gives the meters the whole stage; arbitrary sizes scale the meter width proportionally.
+  const width = mode === 'fullscreen' ? 60 : isTiny ? 6 : Math.min(48, w * 11)
   const parts = [`CPU ${readings.cpu}%`, `memory ${readings.mem}%`]
   if (readings.gpu != null) parts.push(`GPU ${readings.gpu}%`)
   return (

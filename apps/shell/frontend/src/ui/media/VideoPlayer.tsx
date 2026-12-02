@@ -19,6 +19,7 @@ export type VideoDensity = 'min' | 'bar' | 'full'
 
 export interface VideoPlayerProps {
   src: string
+  embedUrl?: string
   poster?: string
   /** What the video is, for the accessible name. */
   title?: string
@@ -31,6 +32,40 @@ export interface VideoPlayerProps {
   /** The instance's mode from AppProps, so the video sleeps with its widget. */
   mode: AppMode
   className?: string
+}
+
+/** Convert YouTube / Vimeo watch URLs into clean embeddable player URLs. */
+export function resolveEmbedUrl(raw: string): string | null {
+  if (!raw) return null
+  try {
+    const url = new URL(raw)
+    const host = url.hostname.toLowerCase().replace(/^www\./, '')
+    if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'music.youtube.com') {
+      if (url.pathname === '/watch') {
+        const id = url.searchParams.get('v')
+        if (id) return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0`
+      }
+      const shortMatch = /^\/(?:shorts|embed|live)\/([a-zA-Z0-9_-]{6,})/.exec(url.pathname)
+      if (shortMatch) return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(shortMatch[1])}?rel=0`
+    }
+    if (host === 'youtu.be') {
+      const id = url.pathname.replace(/^\/+/, '').split('/')[0]
+      if (id) return `https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?rel=0`
+    }
+    if (host === 'youtube-nocookie.com' && url.pathname.startsWith('/embed/')) {
+      return url.toString()
+    }
+    if (host === 'vimeo.com') {
+      const id = /^\/(\d+)/.exec(url.pathname)?.[1]
+      if (id) return `https://player.vimeo.com/video/${id}`
+    }
+    if (host === 'player.vimeo.com' && url.pathname.startsWith('/video/')) {
+      return url.toString()
+    }
+  } catch {
+    return null
+  }
+  return null
 }
 
 const SEEK_STEP = 5
@@ -50,7 +85,8 @@ export function formatTime(seconds: number): string {
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
 
-export function VideoPlayer({ src, poster, title = 'video', source, density = 'full', mode, className }: VideoPlayerProps) {
+export function VideoPlayer({ src, embedUrl, poster, title = 'video', source, density = 'full', mode, className }: VideoPlayerProps) {
+  const effectiveEmbed = embedUrl || resolveEmbedUrl(src)
   const rootRef = useRef<HTMLDivElement>(null)
   const [video, setVideo] = useState<HTMLVideoElement | null>(null)
   const [phase, setPhase] = useState<MediaPhase>(src ? 'loading' : 'empty')
@@ -186,6 +222,35 @@ export function VideoPlayer({ src, poster, title = 'video', source, density = 'f
   )
 
   const badge = source ? <SourceBadge source={source} className="nx-source nx-video-source" /> : null
+
+  if (effectiveEmbed) {
+    return (
+      <div
+        ref={rootRef}
+        className={className ? `nx-video nx-video--embed ${className}` : 'nx-video nx-video--embed'}
+        data-density={density}
+        role="group"
+        aria-label={`${title}, video player`}
+      >
+        <div className="nx-video-embed-box">
+          <iframe
+            className="nx-video-embed"
+            src={effectiveEmbed}
+            title={title}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        </div>
+        {(title || badge) && (
+          <div className="nx-video-embed-meta">
+            <span className="nx-video-embed-title">{title}</span>
+            {badge}
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
     <div

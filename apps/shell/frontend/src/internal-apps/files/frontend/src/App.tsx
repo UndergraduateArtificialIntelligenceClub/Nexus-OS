@@ -1,5 +1,6 @@
 import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import type { AppMode, AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
 import { EmptyState, MediaStates } from '@/ui'
 import { FILE_GLYPH, classifyFile, formatBytes, formatWhen } from './fileTypes'
 import { defaultFileSource, type FileEntry, type FileRoot, type FileSource } from './source'
@@ -97,7 +98,8 @@ export function Files({ size, mode, source }: FilesProps) {
 
   const root = roots.find((r) => r.id === rootId) ?? roots[0]
   const current = stack[stack.length - 1]
-  const compact = size === '1x1' && mode !== 'fullscreen'
+  const { w, h } = sizeDims(size)
+  const compact = w === 1 && h === 1 && mode !== 'fullscreen'
 
   // Start at the root's home. A failed lookup leaves the stack empty and
   // shows the error. Switching roots re-runs this from scratch.

@@ -201,7 +201,7 @@ describe('A. scripted multi-widget pass (7 mixed widgets)', () => {
     expect(h.setSize('timer', '2x1')).toMatch(/is now 2x1/)
     expect(h.setSize('monitor', '2x1')).toMatch(/is now 2x1/)
     expect(h.setSize('gallery', '2x2')).toMatch(/not enough room/) // would run off the right edge
-    expect(h.setSize('clock', '4x2')).toMatch(/can't be/)
+    expect(h.setSize('clock', '7x2')).toMatch(/can't be/) // wider than the 6-column grid
     // No free 2x2 gap is left, so the ladder step repacks the desk.
     expect(h.run('resize terminal up', (s) => s.resize('terminal', 'up'))).toMatch(/rearranged to make terminal 2x2/)
     expect(h.run('resize terminal up again', (s) => s.resize('terminal', 'up'))).toMatch(/4x2|not enough room/)
@@ -372,9 +372,8 @@ describe('D. the checker catches broken desks', () => {
     expect(errorsFor([mk('a', 'timer', '1x1', 0, -1)])).toMatch(/out of bounds/)
   })
 
-  it('flags sizes the app does not declare', () => {
-    expect(getApp('clock').sizes).not.toContain('4x2')
-    expect(errorsFor([mk('a', 'clock', '4x2', 0, 0)])).toMatch(/illegal size/)
+  it('flags sizes exceeding the grid bounds', () => {
+    expect(errorsFor([mk('a', 'clock', '7x2', 0, 0)])).toMatch(/illegal size/)
   })
 
   it('flags duplicate apps and ids', () => {
