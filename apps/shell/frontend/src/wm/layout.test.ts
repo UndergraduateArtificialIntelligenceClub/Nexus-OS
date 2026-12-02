@@ -52,9 +52,11 @@ describe('grid math', () => {
     expect(SIZE_DIMS['4x2']).toEqual({ w: 4, h: 2 })
   })
 
-  it('guards unknown sizes', () => {
+  it('guards unknown sizes while allowing arbitrary WxH spans', () => {
     expect(isSize('2x2')).toBe(true)
-    expect(isSize('3x3')).toBe(false)
+    expect(isSize('3x3')).toBe(true)
+    expect(isSize('0x1')).toBe(false)
+    expect(isSize('99x99')).toBe(false)
     expect(isSize(42)).toBe(false)
   })
 })

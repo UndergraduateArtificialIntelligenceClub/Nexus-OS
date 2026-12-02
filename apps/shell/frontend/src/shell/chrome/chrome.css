@@ -303,15 +303,18 @@
 }
 
 .nx-fullscreen-panel {
-  /* Room the avatar needs beside the panel: 16px edge + 72px avatar + 12px gap. */
-  --fs-clear: 100px;
+  /* Edge-to-edge focused canvas with subtle breathing room around the avatar. */
+  --fs-clear: 88px;
   position: fixed;
-  inset: calc(var(--chrome-top) + 16px) max(24px, 4vw) var(--chrome-bottom);
+  inset: calc(var(--chrome-top) + 8px) 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   pointer-events: auto;
   transition: inset 360ms var(--ease);
 }
 
-/* The panel steps aside from wherever the avatar rests, so neither covers the other. */
+/* Step aside slightly only on the edge where the avatar rests so neither covers the other. */
 .nx-desktop:is([data-avatar='top-left'], [data-avatar='bottom-left']) .nx-fullscreen-panel {
   left: var(--fs-clear);
 }
@@ -321,27 +324,59 @@
 }
 
 .nx-desktop[data-avatar='top-center'] .nx-fullscreen-panel {
-  top: calc(var(--chrome-top) + 92px);
+  top: calc(var(--chrome-top) + 84px);
 }
 
 .nx-desktop[data-avatar='bottom-center'] .nx-fullscreen-panel {
-  bottom: calc(var(--chrome-bottom) + 84px);
+  bottom: calc(var(--chrome-bottom) + 72px);
+}
+
+.nx-fullscreen-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 2px 10px var(--shadow);
+}
+
+.nx-fullscreen-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 500 var(--fs-label)/1 var(--mono);
+  letter-spacing: 0.04em;
+  color: var(--ink);
+}
+
+.nx-fullscreen-glyph {
+  color: var(--accent);
+}
+
+.nx-fullscreen-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .nx-fullscreen-slot {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  flex: 1;
+  min-height: 0;
 }
 
 .nx-fullscreen-back {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  z-index: 1;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  border-color: transparent;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.nx-fullscreen-min {
   color: var(--muted);
 }
 

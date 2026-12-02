@@ -523,7 +523,10 @@ async def _forward_graph_event(event: dict[str, Any], callback: GraphEventCallba
     if event.get("type") == "task":
         await callback("node_started", name, None)
     elif event.get("type") == "task_result":
-        update = {channel: value for channel, value in payload.get("result") or []}
+        raw_result = payload.get("result")
+        update = dict(raw_result) if isinstance(raw_result, dict) else {
+            channel: value for channel, value in raw_result or ()
+        }
         await callback("node_finished", name, update)
 
 

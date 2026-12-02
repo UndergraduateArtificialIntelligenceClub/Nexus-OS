@@ -29,13 +29,15 @@ function findApp(text: string): AppId | undefined {
 }
 
 function findSize(text: string): SizeRequest | undefined {
+  const custom = /\b([1-9])\s*[x×]\s*([1-9])\b/i.exec(text) || /\b([1-9])\s+by\s+([1-9])\b/i.exec(text)
+  if (custom) return `${custom[1]}x${custom[2]}` as SizeRequest
   if (has(text, ['bigger', 'larger', 'grow', 'expand'])) return 'up'
   if (has(text, ['smaller', 'shrink'])) return 'down'
-  if (has(text, ['small', 'tiny', 'compact', '1x1'])) return '1x1'
-  if (has(text, ['panorama', 'widest', '4x2']) || text.includes('extra wide')) return '4x2'
-  if (has(text, ['tall', '1x2'])) return '1x2'
-  if (has(text, ['medium', 'wide', '2x1'])) return '2x1'
-  if (has(text, ['large', 'big', 'huge', '2x2'])) return '2x2'
+  if (has(text, ['small', 'tiny', 'compact'])) return '1x1'
+  if (has(text, ['panorama', 'widest']) || text.includes('extra wide')) return '4x2'
+  if (has(text, ['tall'])) return '1x2'
+  if (has(text, ['medium', 'wide'])) return '2x1'
+  if (has(text, ['large', 'big', 'huge'])) return '2x2'
   return undefined
 }
 
@@ -69,12 +71,14 @@ export function parseCommand(input: string): Command {
 
   if (has(text, ['tidy', 'arrange', 'rearrange', 'organize', 'organise']) || text.includes('clean up'))
     return { type: 'tidy' }
-  if (has(text, ['hide', 'close', 'remove', 'dismiss', 'clear'])) {
+  if (has(text, ['hide', 'close', 'remove', 'dismiss', 'clear', 'shut', 'quit', 'exit'])) {
     if (has(text, ['all', 'everything']) || text === 'clear') return { type: 'closeAll' }
     if (appId) return { type: 'close', appId }
   }
   if (appId && size && has(text, ['make', 'resize', 'set', 'bigger', 'smaller', 'larger', 'grow', 'shrink', 'expand']))
     return { type: 'resize', appId, size }
+  if (appId && (has(text, ['open', 'launch', 'start', 'show', 'pull', 'bring']) || !size))
+    return { type: 'open', appId, size }
   if (appId) return { type: 'open', appId, size }
   return { type: 'unknown' }
 }

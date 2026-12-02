@@ -18,7 +18,15 @@ const CLIP = { kind: 'video' as const, src: '/fixtures/test-pattern.mp4', poster
 describe('video widget', () => {
   it('asks for a video when the inbox is empty', () => {
     render(<VideoApp instanceId="v" size="2x2" mode="widget" />)
-    expect(screen.getByText('open a video from the browser')).toBeVisible()
+    expect(screen.getByText(/open a video from the browser/)).toBeVisible()
+  })
+
+  it('embeds YouTube watch links natively inside the video widget', () => {
+    putMedia({ kind: 'video', src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', title: 'Demo clip', source: 'youtube.com' })
+    render(<VideoApp instanceId="v" size="2x2" mode="widget" />)
+    const frame = screen.getByTitle('Demo clip')
+    expect(frame.tagName).toBe('IFRAME')
+    expect(frame).toHaveAttribute('src', 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0')
   })
 
   it('plays what the inbox holds, and the newest arrival', () => {

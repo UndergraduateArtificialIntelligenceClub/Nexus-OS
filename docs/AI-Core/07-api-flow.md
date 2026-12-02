@@ -42,6 +42,8 @@ shell ══WS═══▶ ui.command.ack, wm.state
 | `GET` | `/api/v1/tools` | – | `{tools: [...]}`: registered tool contracts incl. `input_schema` (JSON Schema), plus `scope` (`read`\|`mutate`\|`network`), `policy` (`auto_approve`\|`approval_required`\|`denied`, the static outcome with user overrides applied), `require_approval` (user override), `policy_locked` (approval already required without the override) and `last_used_at` (latest `tool_executions.started_at`, or `null`) |
 | `PATCH` | `/api/v1/tools/{tool_id}` | `{require_approval: bool}` | `{tool}` view as above. **Tighten-only:** `true` stores an override in `tool_policy_overrides` that the policy and the gateway's read-only bypass both honour; `false` clears it but never loosens a locked tool. Appends audit `tool_policy_changed`. 404 `TOOL_UNAVAILABLE`, 400 for other fields |
 | `GET` | `/api/v1/health` | – | `{status, service, api_version, model_provider}` |
+| `GET` | `/api/v1/providers` | – | `{providers: [...]}`: OpenCode-style provider catalog (id, label, protocol, kind, default_base_url, default_model, requires_api_key, suggested_models) |
+| `GET` | `/api/v1/providers/models` | `?provider=&base_url=` | `{provider, models: [...]}`: live model discovery for a provider (falls back to suggested models when unreachable) |
 | `PUT` | `/api/v1/workspaces/{workspace_id}` | `{name?, layout}` | `persist_workspace`: upsert the shell's layout envelope `{version, savedAt, session}` into SQLite `workspaces.layout` → `{saved, workspace_id, saved_at}` (400 bad id/envelope, 413 over 256 KiB) |
 | `GET` | `/api/v1/workspaces/{workspace_id}` | – | Restore on launch: `{workspace_id, name, layout, created_at}`, 404 when nothing is saved |
 | `WS` | `/api/v1/ws?session_id={uuid}` | – | Event stream (below). Closes with 1008 for a non-UUID session. |
@@ -74,7 +76,7 @@ Events only go to sockets of the same `session_id`. If no socket is open, events
 | `task.progress` | `{task_id, tool_id, status}` | A task finished. `tool_id` is `null` for a task that called no tool. |
 | `ui.command` | `{command_id, action, app_id, data}` | An approved native tool needs the shell. **Must be acked.** |
 | `run.interrupt` | `{kind: "confirm"\|"clarify", message, options}` | The run is paused for the user |
-| `run.response` | `{speech, widgets[]}` | Final answer (speak it, show it). `widgets` is `[]` until tools produce them. |
+| `run.response` | `{speech, widgets[]}` | Final answer (speak it, show it). `widgets` is `[]` until tools produce them; search results can be inferred into a video / image / article widget (`_infer_media_widget`), and the shell routes media payloads into the right widget via `presentInWidget`. |
 | `run.completed` | `{status: "ok"\|"failed"\|"cancelled"}` | Always the last event of a run. Details: `GET /agent/runs/{run_id}`. |
 | `run.error` | `{error: {code, message, details}}` | Run failed, or *this socket* sent a bad message |
 | `agent.updated` | `{agent_id, role, label, status, since, owner_run_id, last_activity, updated_at}` | An agent appeared or its status/activity changed. Full identity every time; upsert by `agent_id`. Not the avatar (`agent.state`) |

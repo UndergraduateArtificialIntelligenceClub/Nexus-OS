@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
 import { evaluate, format } from './evaluate'
 import { INITIAL, press, type CalcState } from './keypad'
 import './calc.css'
@@ -47,8 +48,9 @@ const OPS = ['+', '-', '×', '÷', '%', 'C', 'back', 'neg']
 const show = (s: string) => s.replace(/-/g, '−')
 
 export function CalcApp({ size, mode }: AppProps) {
-  // Fullscreen gets the wide layout (display + history) with capped key rows.
-  const wide = size === '2x1' || mode === 'fullscreen'
+  const { w, h } = sizeDims(size)
+  // Fullscreen or wider-than-tall widgets get the wide layout (display + history).
+  const wide = w > h || mode === 'fullscreen'
   const [state, setState] = useState<CalcState>(INITIAL)
   const { expr, error, history } = state
 

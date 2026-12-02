@@ -1,6 +1,6 @@
 import type { AppMode, AppProps } from '@/apps/types'
 import { useSyncExternalStore } from 'react'
-import { COLS, ROWS, gridDensity, subscribeGridDensity } from '@/wm/layout'
+import { COLS, ROWS, gridDensity, sizeDims, subscribeGridDensity } from '@/wm/layout'
 import { useAgent } from '@/shell/agent/agentStore'
 import './terminal.css'
 
@@ -27,8 +27,9 @@ export function TerminalApp({ size, mode }: AppProps) {
     { label: 'grid', value: `${COLS}x${ROWS}` },
     { label: 'session', value: 'connected' },
   ]
-  // 2x1 keeps the compact three-liner; taller sizes get the full status block.
-  const lines: StatusLine[] = size === '2x1' && !full ? status.slice(0, 2) : status
+  const { h } = sizeDims(size)
+  // Single-row widgets keep the compact lines; taller sizes get the full status block.
+  const lines: StatusLine[] = h === 1 && !full ? status.slice(0, 2) : status
 
   return (
     <div className="w-term" data-view={full ? 'full' : undefined}>

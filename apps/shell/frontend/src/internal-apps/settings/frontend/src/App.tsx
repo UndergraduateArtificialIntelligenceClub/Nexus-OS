@@ -39,6 +39,7 @@ import {
   gridDensity,
   gridLabel,
   setGridDensity,
+  sizeDims,
   subscribeGridDensity,
   type GridDensity,
 } from '@/wm/layout'
@@ -65,11 +66,28 @@ const MOTIONS: Array<{ id: MotionChoice; label: string }> = [
   { id: 'full', label: 'full' },
 ]
 
-const PROVIDERS: SelectOption[] = [
-  { value: 'none', label: 'none (deterministic)' },
-  { value: 'ollama', label: 'local ollama' },
-  { value: 'openai', label: 'openai-compatible' },
-]
+const PROVIDER_DEFAULTS: Record<string, { label: string; baseUrl: string; model: string }> = {
+  none: { label: 'none (local NLU + deterministic)', baseUrl: '', model: 'local-nlu' },
+  ollama: { label: 'ollama (local)', baseUrl: 'http://127.0.0.1:11434', model: 'llama3.1:8b' },
+  lmstudio: { label: 'lm studio (local)', baseUrl: 'http://127.0.0.1:1234/v1', model: 'local-model' },
+  llamacpp: { label: 'llama.cpp server (local)', baseUrl: 'http://127.0.0.1:8080/v1', model: 'local-model' },
+  vllm: { label: 'vllm (local)', baseUrl: 'http://127.0.0.1:8001/v1', model: 'default' },
+  openai: { label: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  anthropic: { label: 'anthropic (claude)', baseUrl: 'https://api.anthropic.com', model: 'claude-3-5-haiku-latest' },
+  gemini: { label: 'google gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', model: 'gemini-2.5-flash' },
+  openrouter: { label: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'openai/gpt-4o-mini' },
+  groq: { label: 'groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  deepseek: { label: 'deepseek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  mistral: { label: 'mistral', baseUrl: 'https://api.mistral.ai/v1', model: 'mistral-small-latest' },
+  together: { label: 'together ai', baseUrl: 'https://api.together.xyz/v1', model: 'meta-llama/Llama-3.3-70B-Instruct-Turbo' },
+  xai: { label: 'xai (grok)', baseUrl: 'https://api.x.ai/v1', model: 'grok-3-mini' },
+  custom: { label: 'custom openai-compatible', baseUrl: 'http://127.0.0.1:1234/v1', model: 'default' },
+}
+
+const PROVIDERS: SelectOption[] = Object.entries(PROVIDER_DEFAULTS).map(([value, spec]) => ({
+  value,
+  label: spec.label,
+}))
 
 const SEARCH_PROVIDERS: SelectOption[] = [
   { value: 'duckduckgo', label: 'duckduckgo' },
@@ -168,6 +186,7 @@ function CommitInput(props: {
   initial: string
   onCommit: (value: string) => Promise<unknown>
   secret?: boolean
+  listId?: string
   className?: string
 }) {
   const [draft, setDraft] = useState(props.initial)
@@ -181,6 +200,7 @@ function CommitInput(props: {
     <Input
       aria-label={props.label}
       type={props.secret ? 'password' : 'text'}
+      list={props.listId}
       className={props.className}
       value={draft}
       placeholder={props.initial || 'not set'}
@@ -199,8 +219,9 @@ function CommitInput(props: {
 export function SettingsApp({ size, mode }: AppProps) {
   const { choice, setTheme, motion, setMotion } = useTheme()
   const commands = useDesktopCommands()
-  // Fullscreen always shows the full sections, even for a 1x1-sized instance.
-  const wide = size !== '1x1' || mode === 'fullscreen'
+  const { w, h } = sizeDims(size)
+  // Fullscreen or any expanded footprint shows the full sections.
+  const wide = w > 1 || h > 1 || mode === 'fullscreen'
   // Only the wide layout shows the engine sections, so only it talks to one.
   const engine = useEngineSettings(wide)
 
@@ -263,12 +284,40 @@ export function SettingsApp({ size, mode }: AppProps) {
   )
 }
 
-/** AI Engine: live connection status plus the engine's real model configuration. */
+/** AI Engine: live connection status plus OpenCode-style model-agnostic config. */
 function EngineSection({ engine }: { engine: EngineSettingsState }) {
   const { state } = useAgent()
+  const [client] = useState(() => createEngineClient())
   const [error, setError] = useState<string | null>(null)
+  const [discovered, setDiscovered] = useState<string[]>([])
+  const [discovering, setDiscovering] = useState(false)
   const view = engine.view
   const put = async (patch: EngineSettingsPatch) => setError(await engine.put(patch))
+
+  const switchProvider = async (nextProvider: string) => {
+    const spec = PROVIDER_DEFAULTS[nextProvider]
+    const patch: EngineSettingsPatch = { model_provider: nextProvider }
+    if (spec && nextProvider !== 'none') {
+      if (spec.baseUrl) patch.model_base_url = spec.baseUrl
+      if (spec.model) patch.model_name = spec.model
+    }
+    setDiscovered([])
+    await put(patch)
+  }
+
+  const discover = async () => {
+    if (!view || view.model_provider === 'none') return
+    setDiscovering(true)
+    try {
+      const models = await client.discoverModels(view.model_provider, view.model_base_url)
+      setDiscovered(models)
+      setError(null)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'could not discover models')
+    } finally {
+      setDiscovering(false)
+    }
+  }
 
   return (
     <SettingsSection title="ai engine">
@@ -295,22 +344,48 @@ function EngineSection({ engine }: { engine: EngineSettingsState }) {
         <>
           <SettingsRow
             label="provider"
-            hint={view.model_provider === 'none' ? 'runs stay deterministic' : view.model_available ? undefined : 'provider set but unavailable — runs stay deterministic'}
+            hint={
+              view.model_provider === 'none'
+                ? 'local NLU decision model handles commands offline'
+                : view.model_available
+                  ? 'hybrid: local NLU fast-path + model reasoning'
+                  : 'provider set but unavailable — runs fall back to local NLU'
+            }
           >
             <Select
               label="model provider"
               value={view.model_provider}
               options={PROVIDERS}
-              onChange={(v) => void put({ model_provider: v as EngineSettingsPatch['model_provider'] })}
+              onChange={(v) => void switchProvider(v)}
             />
           </SettingsRow>
-          <SettingsRow label="model">
-            <CommitInput label="model name" className="w-settings-field" initial={view.model_name} onCommit={(name) => put({ model_name: name })} />
+          <SettingsRow label="model" hint={discovered.length ? `${discovered.length} models discovered` : 'any local or hosted model id'}>
+            <span className="w-settings-inline">
+              <CommitInput
+                label="model name"
+                className="w-settings-field"
+                listId="nx-discovered-models"
+                initial={view.model_name}
+                onCommit={(name) => put({ model_name: name })}
+              />
+              {view.model_provider !== 'none' && (
+                <button type="button" className="chip" disabled={discovering} onClick={() => void discover()}>
+                  {discovering ? 'checking…' : 'discover'}
+                </button>
+              )}
+              {discovered.length > 0 && (
+                <datalist id="nx-discovered-models">
+                  {discovered.map((m) => (
+                    <option key={m} value={m} />
+                  ))}
+                </datalist>
+              )}
+            </span>
           </SettingsRow>
           <SettingsRow label="model url">
             <CommitInput label="model base url" className="w-settings-field" initial={view.model_base_url} onCommit={(url) => put({ model_base_url: url })} />
           </SettingsRow>
-          <SettingsRow label="api key" hint={view.has_model_api_key ? 'saved' : 'hosted providers need one'}>
+          <SettingsRow label="api key" hint={view.has_model_api_key ? 'saved' : 'hosted providers need one; local servers optional'}>
             <CommitInput label="model api key" className="w-settings-field" secret initial="" onCommit={(key) => put({ model_api_key: key })} />
           </SettingsRow>
         </>

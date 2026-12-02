@@ -174,7 +174,7 @@ def test_put_policy_knobs_reach_policy_and_persist_across_restart(tmp_path):
 
 
 @pytest.mark.parametrize("body", [
-    {"model_provider": "anthropic"},
+    {"model_provider": "unknown-provider"},
     {"model_name": ""},
     {"model_base_url": "not-a-url"},
     {"model_timeout_seconds": 0},
@@ -274,3 +274,22 @@ def test_boot_applies_persisted_settings_over_env_defaults(tmp_path, monkeypatch
         assert load_settings().model_provider == "none"
     finally:
         second.engine.close()
+
+
+def test_model_agnostic_providers_switch_cleanly_and_expose_catalog(client):
+    catalog = client.get("/api/v1/providers").json()["providers"]
+    ids = {p["id"] for p in catalog}
+    assert {"none", "ollama", "lmstudio", "openai", "anthropic", "gemini", "openrouter", "groq", "deepseek", "custom"} <= ids
+
+    # Hosted providers construct cleanly with an API key (no network call at config time).
+    for provider, model in (("anthropic", "claude-3-5-haiku-latest"), ("gemini", "gemini-2.5-flash"), ("openrouter", "openai/gpt-4o-mini")):
+        res = client.put("/api/v1/settings", json={"model_provider": provider, "model_name": model, "model_api_key": "test-key"})
+        assert res.status_code == 200, res.text
+        view = res.json()["settings"]
+        assert view["model_provider"] == provider
+        assert view["model_available"] is True
+
+    # Local OpenAI-compatible servers (e.g. LM Studio) work without requiring an API key.
+    res = client.put("/api/v1/settings", json={"model_provider": "lmstudio", "model_name": "qwen2.5", "model_api_key": ""})
+    assert res.status_code == 200, res.text
+    assert res.json()["settings"]["model_available"] is True

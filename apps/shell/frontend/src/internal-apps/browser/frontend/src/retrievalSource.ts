@@ -1,6 +1,10 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { resolveEmbedUrl } from '@/ui/media/VideoPlayer'
 import type { FetchPageToolResponse, SearchWebToolResponse } from '@/types/search'
 import type { BrowserSource } from './source'
+
+const IMAGE_URL_RE = /\.(?:png|jpe?g|gif|webp|bmp|svg)(?:$|[?#])/i
+const VIDEO_URL_RE = /\.(?:mp4|webm|mov|m4v)(?:$|[?#])/i
 
 async function post<T>(path: string, body: object): Promise<T> {
   if (isTauri()) return invoke<T>('web_retrieval', { route: path, body })
@@ -32,6 +36,23 @@ export const retrievalSource: BrowserSource = {
   },
 
   async open(url) {
+    const embedUrl = resolveEmbedUrl(url)
+    if (embedUrl || VIDEO_URL_RE.test(url)) {
+      return {
+        kind: 'video',
+        src: url,
+        embedUrl: embedUrl ?? undefined,
+        source: new URL(url).hostname.replace(/^www\./, ''),
+      }
+    }
+    if (IMAGE_URL_RE.test(url)) {
+      return {
+        kind: 'image',
+        src: url,
+        alt: url,
+        source: new URL(url).hostname.replace(/^www\./, ''),
+      }
+    }
     const data = await post<FetchPageToolResponse>('/api/v1/web/browse', { url })
     const { article } = data
     return {

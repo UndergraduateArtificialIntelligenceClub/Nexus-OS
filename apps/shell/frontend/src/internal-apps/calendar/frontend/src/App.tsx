@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { AppMode, AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
 import './calendar.css'
 
 // The calendar: the real month, read from the clock. Small sizes show today and
@@ -11,11 +12,13 @@ const WDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 export function CalendarApp({ size, mode }: AppProps) {
   const [offset, setOffset] = useState(0)
   const full = mode === 'fullscreen'
+  const { w, h } = sizeDims(size)
+  const isTiny = w === 1 && h === 1
   // The widget stays mounted across resizes: a paged month must not leak into
   // the compact views, which cannot navigate back to today.
   useEffect(() => {
-    if (size === '1x1') setOffset(0)
-  }, [size])
+    if (isTiny) setOffset(0)
+  }, [isTiny])
   // Ticks once a minute so "today" stays true across midnight.
   const [, setNowTick] = useState(0)
   useEffect(() => {
@@ -31,7 +34,7 @@ export function CalendarApp({ size, mode }: AppProps) {
   const year = view.getFullYear()
   const isNow = offset === 0
 
-  if (size === '1x1' && !full) {
+  if (isTiny && !full) {
     return (
       <div className="w-cal" data-view="day">
         <span className="w-cal-wday">{now.toLocaleString(undefined, { weekday: 'long' })}</span>
@@ -45,7 +48,7 @@ export function CalendarApp({ size, mode }: AppProps) {
 
   const cells: Array<number | null> = [...Array<null>(first), ...Array.from({ length: days }, (_, i) => i + 1)]
 
-  if (size === '2x1' && !full) {
+  if (h === 1 && w >= 2 && !full) {
     return (
       <div className="w-cal" data-view="mini">
         <span className="w-cal-head">

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react'
 import type { AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
 import { useSharedRosterSource } from '@/shell/agent/rosterContext'
 import type {
   AgentCommandVerb,
@@ -103,7 +104,8 @@ export function AgentsManager({ size, mode, source, now }: AgentsManagerProps) {
   const ordered = useMemo(() => orderRows(rows), [rows])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = ordered.find((row) => row.id === selectedId) ?? ordered[0] ?? null
-  const split = mode === 'fullscreen' || size === '2x2' || size === '4x2'
+  const { w, h } = sizeDims(size)
+  const split = mode === 'fullscreen' || (w >= 2 && h >= 2)
   const frozen = connection === 'offline'
   const commands = source.commands
   // A source that can perform verbs enables them - the live engine's, or the

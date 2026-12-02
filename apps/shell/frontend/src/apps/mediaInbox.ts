@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { DesktopCommands } from '@/ui'
-import { SIZE_ORDER } from '@/wm/layout'
+import { SIZE_ORDER, sizeDims } from '@/wm/layout'
 import { getApp } from './registry'
 import type { WidgetPayload } from '@/types/agentEvents'
 
@@ -60,7 +60,14 @@ function isBlock(b: unknown): boolean {
 
 function asVideo(v: unknown): VideoPayload | null {
   if (!isObject(v) || v.kind !== 'video' || !isString(v.src)) return null
-  if ((v.poster !== undefined && !isString(v.poster)) || (v.source !== undefined && !isString(v.source))) return null
+  if (
+    (v.poster !== undefined && !isString(v.poster)) ||
+    (v.source !== undefined && !isString(v.source)) ||
+    (v.embedUrl !== undefined && !isString(v.embedUrl)) ||
+    (v.title !== undefined && !isString(v.title))
+  ) {
+    return null
+  }
   return v as VideoPayload
 }
 
@@ -178,12 +185,51 @@ export function showInWidget(payload: AnyMediaPayload, commands: Pick<DesktopCom
   const first = commands.open(id)
   if (!first.startsWith('no room')) return first
   const { sizes, defaultSize } = getApp(id)
-  const smaller = sizes.filter((s) => SIZE_ORDER.indexOf(s) < SIZE_ORDER.indexOf(defaultSize)).sort((a, b) => SIZE_ORDER.indexOf(b) - SIZE_ORDER.indexOf(a))
+  const targetArea = sizeDims(defaultSize).w * sizeDims(defaultSize).h
+  const smaller = sizes
+    .filter((s) => sizeDims(s).w * sizeDims(s).h < targetArea)
+    .sort((a, b) => SIZE_ORDER.indexOf(b) - SIZE_ORDER.indexOf(a))
   for (const size of smaller) {
     const reply = commands.open(id, size)
     if (!reply.startsWith('no room')) return reply
   }
   return first
+}
+
+/**
+ * Shows `payload` in its target widget and makes room by minimizing idle
+ * non-focused widgets if the grid is full. Keeps `preserveApp` visible.
+ */
+export function presentInWidget(
+  payload: AnyMediaPayload,
+  store: {
+    open: DesktopCommands['open']
+    minimize: (appId: keyof typeof import('./registry').APPS) => string
+    fullscreen: (appId: keyof typeof import('./registry').APPS) => string
+    find: (appId: keyof typeof import('./registry').APPS) => { mode: string } | undefined
+    getState: () => { instances: Array<{ id: string; appId: keyof typeof import('./registry').APPS; mode: string; exiting?: boolean }>; focusedId: string | null }
+  },
+  preserveApp?: keyof typeof import('./registry').APPS,
+): string {
+  const target = WIDGET_FOR[payload.kind]
+  const wasPreserveFull = preserveApp ? store.find(preserveApp)?.mode === 'fullscreen' : false
+  let reply = showInWidget(payload, store)
+  if (reply.startsWith('no room')) {
+    const desk = store.getState()
+    const candidates = [...desk.instances]
+      .reverse()
+      .filter((it) => !it.exiting && it.mode !== 'minimized' && it.appId !== target && it.appId !== preserveApp)
+      .sort((a, b) => (a.id === desk.focusedId ? 1 : b.id === desk.focusedId ? -1 : 0))
+    for (const candidate of candidates) {
+      store.minimize(candidate.appId)
+      reply = showInWidget(payload, store)
+      if (!reply.startsWith('no room')) break
+    }
+  }
+  if (wasPreserveFull && !reply.startsWith('no room')) {
+    store.fullscreen(target)
+  }
+  return reply
 }
 
 /** Tests only: start over from whatever storage holds now. */

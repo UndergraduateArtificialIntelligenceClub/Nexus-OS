@@ -135,7 +135,7 @@ export type ArticleBlock =
 
 export type WidgetPayload =
   | { kind: 'image'; src: string; alt: string; source?: string }
-  | { kind: 'video'; src: string; poster?: string; source?: string }
+  | { kind: 'video'; src: string; embedUrl?: string; title?: string; poster?: string; source?: string }
   | { kind: 'article'; title: string; blocks: ArticleBlock[]; evidenceRefs: string[] }
   | {
       kind: 'search'

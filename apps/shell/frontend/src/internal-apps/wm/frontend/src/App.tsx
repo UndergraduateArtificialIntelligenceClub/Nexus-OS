@@ -1,7 +1,7 @@
 import { useDesktopCommands, useDesktopInstances, type DesktopCommands } from '@/ui'
 import { getApp, type AppId } from '@/apps/registry'
 import type { AppMode, AppProps } from '@/apps/types'
-import type { Size } from '@/wm/layout'
+import { sizeDims, type Size } from '@/wm/layout'
 import './wm.css'
 
 // The window manager widget: the desk, as a list. Every row is one open app with
@@ -20,8 +20,9 @@ export function WmApp({ size, mode }: AppProps) {
     )
   }
 
-  // Fullscreen always gets the roomy layout, whatever the instance's cell size.
-  const roomy = size !== '2x1' || mode === 'fullscreen'
+  const { h } = sizeDims(size)
+  // Fullscreen or multi-row layouts get the roomy layout.
+  const roomy = h >= 2 || mode === 'fullscreen'
   return (
     <div className="w-wm" data-view={mode === 'fullscreen' ? 'full' : undefined}>
       <ul className="w-wm-list">

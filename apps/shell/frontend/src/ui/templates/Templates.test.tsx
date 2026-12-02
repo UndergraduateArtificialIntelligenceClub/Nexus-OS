@@ -31,6 +31,19 @@ describe('<WidgetTemplate>', () => {
     render(<WidgetTemplate size="1x1" content={{}} empty="add a feed first" />)
     expect(screen.getByText('add a feed first')).toBeInTheDocument()
   })
+
+  it('dynamically adapts custom flexible sizes to the closest preset bucket', () => {
+    render(
+      <WidgetTemplate
+        size="3x2"
+        content={{
+          '1x1': <p>small</p>,
+          '2x2': <p>medium</p>,
+        }}
+      />,
+    )
+    expect(screen.getByText('medium')).toBeInTheDocument()
+  })
 })
 
 describe('<AppTemplate>', () => {
