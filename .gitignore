@@ -36,5 +36,10 @@ src-tauri/gen/
 .nexus_artifacts/
 .nexus_checkpoints/
 
+# Piper / TTS voice models (downloaded locally; see requirements-voice.txt)
+apps/engine/backend/voices/
+*.onnx
+*.onnx.json
+
 # Playwright MCP local output (screenshots, console logs, page snapshots)
 .playwright-mcp/

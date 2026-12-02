@@ -143,6 +143,14 @@ API flow surface (`/api/v1`, full reference in `docs/AI-Core/07-api-flow.md`):
 - `PUT/GET /api/v1/workspaces/{workspace_id}`: shell layout persistence
   (`persist_workspace` / restore on launch) in SQLite `workspaces.layout`
   (issue #28). CORS allows only local shell origins (Vite, Tauri).
+- `POST /api/v1/voice/tts` (issue #36): synthesize speech for the shell
+  SpeechSink. Providers via `NEXUS_TTS_PROVIDER`:
+  - `piper` (default) — CLI subprocess; install `requirements-voice.txt`,
+    then `python -m piper.download_voices en_US-lessac-medium --data-dir voices`
+  - `edge` — `edge-tts` (network)
+  - `none` / `fixture` — tests / browser E2E (`NEXUS_TTS_FIXTURE`)
+  - knobs: `NEXUS_PIPER_MODEL`, `NEXUS_PIPER_DATA_DIR`, `NEXUS_PIPER_BINARY`,
+    `NEXUS_EDGE_VOICE`, `NEXUS_TTS_TIMEOUT_MS`
 - `WS /api/v1/ws?session_id={uuid}`: `agent.state`, `task.progress`,
   `ui.command`, `run.interrupt`, `run.response`, `run.completed`, `run.error`,
   `agent.updated` out; `ui.command.ack`, `wm.state` in. Approved native tools reach the shell

@@ -10,6 +10,7 @@ import {
   SettingsRow,
   SettingsSection,
   SettingsTemplate,
+  Switch,
   useDesktopCommands,
   useDesktopInstances,
   type SelectOption,
@@ -45,6 +46,7 @@ import {
 } from '@/wm/layout'
 import { defaultStorage, estimateUsage } from '@/storage'
 import type { AppProps } from '@/apps/types'
+import { useSpeechSink } from '@/shell/voice/speechSink'
 import {
   createKeybindings,
   comboLabel,
@@ -231,6 +233,7 @@ export function SettingsApp({ size, mode }: AppProps) {
   const wide = w > 1 || h > 1 || mode === 'fullscreen'
   // Only the wide layout shows the engine sections, so only it talks to one.
   const engine = useEngineSettings(wide)
+  const { sink, state: voiceState } = useSpeechSink()
 
   const themes = (
     <RadioGroup label="theme" value={choice} onChange={(v) => isChoice(v) && setTheme(v)} className="w-settings-themes">
@@ -277,9 +280,19 @@ export function SettingsApp({ size, mode }: AppProps) {
           </RadioGroup>
         </SettingsRow>
       </SettingsSection>
+      <SettingsSection title="voice">
+        <SettingsRow label="speak replies" hint="replies stay in the bubble when off">
+          <Switch
+            checked={!voiceState.muted}
+            onChange={(on) => sink.setMuted(!on)}
+            label="speak replies"
+          />
+        </SettingsRow>
+      </SettingsSection>
       <EngineSection engine={engine} />
       <RetrievalSection engine={engine} />
       <StorageSection engine={engine} />
+
       <SettingsSection title="keys">
         {KEYS.map(([keys, does]) => (
           <SettingsRow key={keys} label={does}>

@@ -18,6 +18,7 @@
     GET  /api/v1/workspaces/{workspace_id}     load a saved shell layout (restore on launch)
     GET  /api/v1/health
     WS   /api/v1/ws?session_id={uuid}          events, agent.updated, ui.command(.ack), wm.state
+    POST /api/v1/voice/tts                     synthesize speech (Piper / edge-tts)
 
 Errors always use ``{"error": {"code", "message", "details"}}``.
 """
@@ -48,7 +49,9 @@ from api.events import CLIENT_EVENTS, EventType, Source, WsEnvelope, api_error
 from api.hub import SessionHub
 from api.runs import RunConflict, RunManager, RunNotFound
 from api.ui_bridge import UiCommandBridge
+from api.voice import create_tts_routes
 from config.engine_settings import EngineSettings, load_settings
+from voice.tts import TtsProvider, build_tts
 
 PREFIX = "/api/v1"
 
@@ -62,6 +65,7 @@ class ApiRuntime:
     runs: RunManager
     roster: AgentRoster
     commands: AgentCommands
+    tts: TtsProvider
 
     @classmethod
     def build(cls, settings: Optional[EngineSettings] = None) -> "ApiRuntime":
@@ -74,8 +78,14 @@ class ApiRuntime:
         roster = AgentRoster(hub)
         engine.worker.add_listener(roster.on_worker)
         runs = RunManager(engine, hub, roster)
-        return cls(engine=engine, hub=hub, runs=runs, roster=roster,
-                   commands=AgentCommands(engine, hub, roster, runs))
+        return cls(
+            engine=engine,
+            hub=hub,
+            runs=runs,
+            roster=roster,
+            commands=AgentCommands(engine, hub, roster, runs),
+            tts=build_tts(settings),
+        )
 
     async def aclose(self) -> None:
         await self.engine.aclose()
@@ -297,6 +307,8 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
             return _error(500, "STORAGE_CORRUPT", f"workspace {workspace_id} layout is not valid JSON")
         return {"workspace_id": row["id"], "name": row["name"], "layout": layout,
                 "created_at": row["created_at"]}
+
+    router.include_router(create_tts_routes(lambda: get_runtime().tts))
 
     @router.websocket("/ws")
     async def session_socket(websocket: WebSocket, session_id: str = "") -> None:

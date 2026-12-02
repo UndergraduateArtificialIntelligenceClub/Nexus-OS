@@ -120,6 +120,30 @@ class EngineSettings:
     ui_ack_timeout_seconds: float = field(
         default_factory=lambda: float(_env("NEXUS_UI_ACK_TIMEOUT_MS", "2000")) / 1000.0
     )
+    # TTS (#36): Piper CLI by default; edge-tts optional; none / fixture for tests.
+    tts_provider: str = field(
+        default_factory=lambda: _env("NEXUS_TTS_PROVIDER", "piper")
+    )
+    piper_model: str = field(
+        default_factory=lambda: _env("NEXUS_PIPER_MODEL", "en_US-lessac-medium")
+    )
+    piper_data_dir: Path = field(
+        default_factory=lambda: Path(
+            _env("NEXUS_PIPER_DATA_DIR", str(BACKEND_DIR / "voices"))
+        )
+    )
+    piper_binary: Optional[str] = field(
+        default_factory=lambda: os.getenv("NEXUS_PIPER_BINARY")
+    )
+    edge_voice: str = field(
+        default_factory=lambda: _env("NEXUS_EDGE_VOICE", "en-US-AriaNeural")
+    )
+    tts_timeout_seconds: float = field(
+        default_factory=lambda: float(_env("NEXUS_TTS_TIMEOUT_MS", "8000")) / 1000.0
+    )
+    tts_fixture_path: Path = field(
+        default_factory=lambda: Path(_env("NEXUS_TTS_FIXTURE", ""))
+    )
 
     @property
     def approved_root_paths(self) -> list[Path]:

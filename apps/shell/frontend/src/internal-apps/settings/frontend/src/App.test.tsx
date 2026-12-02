@@ -3,11 +3,16 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/ui/testing/fixtures'
 import { resetSharedSpacesForTests } from '@/shell/sharedSpaces'
+import { createSpeechSink, SpeechSinkProvider } from '@/shell/voice/speechSink'
 import { SettingsApp } from './App'
 import type { EngineSettingsView } from '@/shell/agent/engineClient'
 
-const renderSettings = (size: '1x1' | '2x1') =>
-  renderWithProviders(<SettingsApp instanceId="test" size={size} mode="widget" />)
+const renderSettings = (size: '1x1' | '2x1', sink = createSpeechSink({ fetchImpl: async () => new Response('', { status: 503 }) })) =>
+  renderWithProviders(
+    <SpeechSinkProvider sink={sink}>
+      <SettingsApp instanceId="test" size={size} mode="widget" />
+    </SpeechSinkProvider>,
+  )
 
 /** A complete GET /settings answer, so engine rows render without the desktop app. */
 const ENGINE_VIEW: EngineSettingsView = {
@@ -33,6 +38,7 @@ function jsonResponse(data: unknown, status = 200) {
 }
 
 beforeEach(() => {
+  localStorage.removeItem('nexus-voice-v1')
   // No engine by default: every fetch fails fast, and the engine/retrieval
   // sections fall back to their honest offline rows.
   vi.stubGlobal('fetch', vi.fn(async () => {
@@ -79,6 +85,20 @@ describe('settings', () => {
     expect(screen.getByRole('group', { name: 'grid' })).toHaveTextContent('6 × 4')
     expect(screen.getByRole('group', { name: 'widgets open' })).toHaveTextContent(/\d+/)
     expect(screen.getByRole('group', { name: 'spotlight' })).toHaveTextContent('⌘K')
+  })
+
+  it('speak replies switch reflects stored mute and toggles with Space', async () => {
+    localStorage.setItem('nexus-voice-v1', JSON.stringify({ muted: true }))
+    const sink = createSpeechSink({ fetchImpl: async () => new Response('', { status: 503 }) })
+    const user = userEvent.setup()
+    renderSettings('2x1', sink)
+    const toggle = screen.getByRole('switch', { name: 'speak replies' })
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    toggle.focus()
+    await user.keyboard(' ')
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(localStorage.getItem('nexus-voice-v1')).toBe(JSON.stringify({ muted: false }))
+    expect(sink.muted).toBe(false)
   })
 
   it('overrides reduced motion and remembers the choice', async () => {

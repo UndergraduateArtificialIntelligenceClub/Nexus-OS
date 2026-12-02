@@ -3,6 +3,7 @@ import { useTheme } from '@/theme'
 import { AgentStatus } from '@/ui'
 import { useAgent } from '../agent/agentStore'
 import { AnchorPicker } from './AnchorPicker'
+import { MicButton } from './MicButton'
 
 export const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform)
 export const MOD = IS_MAC ? '⌘' : 'Ctrl'
@@ -28,6 +29,7 @@ export function MenuBar({ onAsk, onToggleTheme }: MenuBarProps) {
         <AgentStatus status={state.status} className="nx-menubar-status" />
       </div>
       <div className="nx-menubar-group">
+        <MicButton />
         <span className="nx-menubar-item" role="status">
           engine {state.online ? 'online' : 'offline'}
         </span>

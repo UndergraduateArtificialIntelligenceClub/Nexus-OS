@@ -9,13 +9,17 @@ import type { EngineClient } from './agent/engineClient'
 import { RosterSourceProvider } from './agent/rosterContext'
 import { subscribeRosterAggregate, type RosterAggregate, type RosterDressing } from './events/bus'
 import { runCommand } from './agent/runCommand'
+import { engineBaseUrl } from './engineConfig'
+import { createSpeechSink, SpeechSinkProvider } from './voice/speechSink'
 import { AgentAvatar, AVATAR_SIZE } from './avatar/AgentAvatar'
 import { Dock } from './chrome/Dock'
 import { FullscreenHost } from './chrome/FullscreenHost'
 import { MenuBar } from './chrome/MenuBar'
+import { usePushToTalk } from './chrome/MicButton'
 import { Spotlight } from './chrome/Spotlight'
 import { DotField, type Soul } from './DotField'
 import { InstanceHost } from './InstanceHost'
+import { createVoiceStore, VoiceProvider } from './voice/voiceStore'
 import { WidgetGrid } from './WidgetGrid'
 import { createKeybindings, type KeybindingContext } from '@/keybindings'
 
@@ -43,6 +47,9 @@ function AgentLayer() {
   useEffect(() => subscribeRosterAggregate(setAggregate), [])
   useEffect(() => roster.start(), [roster])
 
+  // Replies are spoken through the engine's /voice/tts (#36); same endpoint as every other client.
+  const sink = useMemo(() => createSpeechSink({ baseUrl: engineBaseUrl() }), [])
+
   const engine = useRef<EngineClient | null>(null)
   const run: AgentRun = (text, agent, source) => {
     if (engine.current?.isConnected()) {
@@ -58,31 +65,37 @@ function AgentLayer() {
   }
 
   return (
-    <AgentProvider run={run}>
-      <EngineConnection handle={engine} />
-      <RosterSourceProvider source={roster}>
-        <DesktopScreen
-          dockSummon={dockSummon}
-          summonDock={() => setDockSummon((n) => n + 1)}
-          dressing={aggregate?.dressing ?? 'quiet'}
-        />
-      </RosterSourceProvider>
-    </AgentProvider>
+    <SpeechSinkProvider sink={sink}>
+      <AgentProvider run={run} sink={sink}>
+        <EngineConnection handle={engine} />
+        <RosterSourceProvider source={roster}>
+          <DesktopScreen
+            sink={sink}
+            dockSummon={dockSummon}
+            summonDock={() => setDockSummon((n) => n + 1)}
+            dressing={aggregate?.dressing ?? 'quiet'}
+          />
+        </RosterSourceProvider>
+      </AgentProvider>
+    </SpeechSinkProvider>
   )
 }
 
 interface SpotlightState {
   open: boolean
   origin: HTMLElement | null
+  /** Set when Spotlight is the voice preview: the transcript to review. */
+  voice?: { text: string; id: number }
 }
 
 interface DesktopScreenProps {
+  sink: ReturnType<typeof createSpeechSink>
   dockSummon: number
   summonDock: () => void
   dressing: RosterDressing
 }
 
-function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps) {
+function DesktopScreen({ sink, dockSummon, summonDock, dressing }: DesktopScreenProps) {
   const { theme, setTheme } = useTheme()
   const { state: desk, store: desktop } = useDesktop()
   const { state: agentState, store: agent } = useAgent()
@@ -98,7 +111,29 @@ function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps)
   const openSpotlight = useCallback((origin?: HTMLElement | null) => {
     setSpot({ open: true, origin: origin ?? document.querySelector<HTMLElement>('[data-spotlight-origin]') })
   }, [])
-  const closeSpotlight = useCallback(() => setSpot((s) => ({ ...s, open: false })), [])
+
+  // Voice input: a final transcript opens Spotlight as its preview (Enter sends, Esc cancels).
+  const previewId = useRef(0)
+  const [voice] = useState(() =>
+    createVoiceStore({
+      submit: (text) => agent.ask(text, 'voice'),
+      onTranscript: (text) =>
+        setSpot({
+          open: true,
+          origin: document.querySelector<HTMLElement>('[data-mic-origin]'),
+          voice: { text, id: ++previewId.current },
+        }),
+      onListeningChange: (listening) => (listening ? agent.listen() : agent.stopListening()),
+      beforeListen: () => sink.stop(),
+    }),
+  )
+  usePushToTalk(voice, !spot.open)
+
+  const closeSpotlight = useCallback(() => {
+    // Closing the voice preview without sending is Esc-to-cancel.
+    if (voice.getState().phase === 'preview') voice.cancel()
+    setSpot((s) => ({ ...s, open: false }))
+  }, [voice])
   // #56: a dressed orb points at the roster. First click opens/focuses it;
   // later clicks toggle the documented fullscreen view, returning to its cell.
   const openRoster = useCallback(() => {
@@ -161,23 +196,31 @@ function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps)
   }, [spot.open, desk, desktop, agent, openSpotlight, closeSpotlight, summonDock])
 
   return (
-    <div
-      className="nx-desktop"
-      data-reduced={reduced || undefined}
-      data-focus={agentState.anchor === 'center' || undefined}
-      data-avatar={agentState.anchor}
-    >
-      <DotField theme={theme} reduced={reduced} soul={soul} dressing={dressing} />
-      <MenuBar onAsk={openSpotlight} onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
-      <main className="nx-stage" inert={spot.open || undefined}>
-        <WidgetGrid />
-      </main>
-      <FullscreenHost />
-      <InstanceHost />
-      <AgentAvatar onOpen={openSpotlight} onRoster={openRoster} dressing={dressing} />
-      <Dock suppressed={spot.open} summon={dockSummon} onApps={openSpotlight} />
-      <Spotlight open={spot.open} origin={spot.origin} onClose={closeSpotlight} />
-    </div>
+    <VoiceProvider store={voice}>
+      <div
+        className="nx-desktop"
+        data-reduced={reduced || undefined}
+        data-focus={agentState.anchor === 'center' || undefined}
+        data-avatar={agentState.anchor}
+      >
+        <DotField theme={theme} reduced={reduced} soul={soul} dressing={dressing} />
+        <MenuBar onAsk={openSpotlight} onToggleTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} />
+        <main className="nx-stage" inert={spot.open || undefined}>
+          <WidgetGrid />
+        </main>
+        <FullscreenHost />
+        <InstanceHost />
+        <AgentAvatar onOpen={openSpotlight} onRoster={openRoster} dressing={dressing} />
+        <Dock suppressed={spot.open} summon={dockSummon} onApps={openSpotlight} />
+        <Spotlight
+          open={spot.open}
+          origin={spot.origin}
+          onClose={closeSpotlight}
+          voice={spot.voice}
+          onVoiceSubmit={(text) => void voice.submit(text)}
+        />
+      </div>
+    </VoiceProvider>
   )
 }
 

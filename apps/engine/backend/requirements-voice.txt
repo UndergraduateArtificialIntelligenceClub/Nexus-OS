@@ -1,0 +1,8 @@
+# Optional TTS backends for POST /api/v1/voice/tts (#36).
+# Install into the engine venv when you want spoken replies:
+#   pip install -r requirements-voice.txt
+# Piper is GPL-3.0 and runs as a separate CLI process — never bundled into
+# the PyInstaller engine binary. Download a voice with:
+#   python -m piper.download_voices en_US-lessac-medium --data-dir apps/engine/backend/voices
+piper-tts>=1.2.0
+edge-tts>=6.1.0

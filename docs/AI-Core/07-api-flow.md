@@ -218,12 +218,53 @@ and click a result to read it. The first agent page is delivered in
 transport. Set `NEXUS_GOOGLE_SEARCH_ENABLED=0` to use DuckDuckGo alone, or
 `NEXUS_RETRIEVAL_MODE=fixtures` for a reproducible offline engine run.
 
+## Voice
+
+**Decided** in [`docs/voice/decision.md`](../voice/decision.md) (issue #34): option (a). Speech recognition is the shell's Web Speech API (`SpeechRecognition`). Speech output goes through the engine (Piper or edge-tts, chosen in #36). Implementation plan: [`docs/voice/plan.md`](../voice/plan.md).
+
+```
+mic button / push-to-talk ─▶ SpeechInput (wraps SpeechRecognition)      agent.state: listening
+  └─▶ transcript preview (Enter submits, Esc cancels)
+        └─▶ POST /api/v1/agent/runs {text, source:"voice"}   (unchanged)   agent.state: thinking …
+              └─▶ run.response.speech ─▶ SpeechSink.speak(text)
+                    ├─▶ POST /api/v1/voice/tts {text, voice?} ─▶ audio/wav ─▶ playback   agent.state: speaking until playback ends
+                    └─▶ muted / endpoint down: silent, the reply bubble only (the run is unaffected)
+listening starts while speaking ─▶ SpeechSink.stop() (barge-in)
+```
+
+| Method | Path | Body | Returns | Status |
+|---|---|---|---|---|
+| `POST` | `/api/v1/voice/tts` | `{text, voice?}` | `audio/wav` (Piper / fixture) or `audio/mpeg` (edge-tts) | Implemented (#36) |
+
+**TTS env vars:** `NEXUS_TTS_PROVIDER` (`piper` default, `edge`, `none`, `fixture`), `NEXUS_PIPER_MODEL`, `NEXUS_PIPER_DATA_DIR`, `NEXUS_PIPER_BINARY`, `NEXUS_EDGE_VOICE`, `NEXUS_TTS_TIMEOUT_MS`, `NEXUS_TTS_FIXTURE`. Errors: `INVALID_INPUT` 400, `TTS_UNAVAILABLE` 503, `TTS_TIMEOUT` 504. Optional install: `pip install -r requirements-voice.txt`.
+
+**Shell playback (#36):** `src/shell/voice/speechSink.tsx`. Settings → “speak replies”. Mute / TTS failure → silent bubble; the run is unaffected. Replies arrive through the live engine session (`run.response.speech`) or the local keyword agent; both go through the same sink. Manual loop: [`docs/voice/loop-checklist.md`](../voice/loop-checklist.md).
+
+**What leaves the machine.** Nexus sends only the final transcript to the engine; it never uploads audio. The recognizer is the webview's, though, and Chromium's streams mic audio to its vendor's speech service: Microsoft in WebView2/Edge, Google in Chrome. Voice input therefore needs network access and is not private to the device. The mic tooltip says so.
+
+**STT error states** (each shown explicitly by the mic control; typed input always keeps working):
+
+| State | Cause |
+|---|---|
+| `unsupported` | No `SpeechRecognition` in this webview, or `language-not-supported` |
+| `permission-denied` | `not-allowed` / `service-not-allowed` (mic blocked) |
+| `mic-unavailable` | `audio-capture`: no microphone, or it couldn't be opened |
+| `service-unreachable` | `network`, a throwing `start()`, or no answer within 5 s of starting: the vendor speech service. Known on WebView2 Runtime 153 ([WebView2Feedback #5724](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5724)) |
+| `engine-unreachable` | Transcript ready but `POST /agent/runs` failed; the transcript is kept for retry |
+
+`no-speech` and `aborted` just return to idle.
+
+**Shell side (implemented, #35):** `src/shell/voice/speechInput.ts` wraps the recognizer; `voice/voiceStore.tsx` holds the state; `chrome/MicButton.tsx` is the menu-bar control. Click toggles listening. Hold **Ctrl+Shift+Space** (⌘⇧Space on macOS) to talk, and release to finish. **Esc** cancels listening, the preview, or an error. The preview is Spotlight prefilled with the transcript, with "ask" leading; Enter sends it as `ask(text, 'voice')`. While the engine session is connected, `AgentRun` passes that source to `engineClient.startRun(text, source)`; otherwise the local keyword agent answers.
+
+**Speech sink.** One shell `SpeechSink` speaks everything: run replies now, attention/proactive alerts later (M3). If `/voice/tts` fails or times out, or the user muted voice in Settings, it falls back to the silent reply bubble and never fails the run.
+
+Latency and word error rate are measured by `scripts/voice-bench/` (`webspeech.html` + `bench.py --backend tts`). The full loop, including the engine run, is #37.
+
 ## Not in this layer (owned by other tracks)
 
 | Item | Owner | Note |
 |---|---|---|
 | `GET/PUT /api/v1/workspaces/{id}` (layout restore/save) | Window manager | Live shell uses `wm/desktopStore.tsx` + `wm/workspacePersistence.ts` (`nexus-desktop-v1` cache + SQLite `workspaces.layout`) |
-| `POST /api/v1/voice/tts` (Piper) | Voice | STT stays in the browser and sends text to `/agent/runs` |
 | `POST /api/v1/web/search`, `/web/browse` | Web search | Shared with the registered search_web and fetch_page gateway tools |
 | `GET/POST /api/v1/files…` | Layout | |
 
