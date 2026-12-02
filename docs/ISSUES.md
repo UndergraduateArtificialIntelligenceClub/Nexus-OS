@@ -34,6 +34,7 @@ repo's existing scheme.
 | `feat:memory`         | Memory         | Canonical scoped store, retrieval, Memory Liaison subagent, Memory widget, identity/profile                            |
 | `feat:search`         | Web Search     | Search providers, headless browser, search UI (pre-existing label)                                                     |
 | `feat:integration`         | Integration     | intigrate everything                                                     |
+| `feat:extra-features`      | Extra Features  | Features outside the core modules (terminal, screen lock, quick settings, wallpaper, task manager, accessibility, import/export, power management, picture-in-picture, etc.) |
 
 ### Priority labels
 
@@ -48,8 +49,8 @@ repo's existing scheme.
 | Label                                     | Milestone          | Theme                                                                  |
 | ----------------------------------------- | ------------------ | ---------------------------------------------------------------------- |
 | `m1-gaps`                               | M1 - MVP gaps (#4) | Close every gap found in the MVP-plan audit (Nov 2026)                 |
-| `m2-integration-gestures-vision-agents` | M2 (#5)            | Engine↔shell integration, gestures, vision, agents manager, more apps |
-| `m3-android-apps-integration`           | M3 (#6)            | Android device ecosystem, extended apps, integration layers            |
+| `m2-integration-gestures-vision-agents` | M2 (#5)            | Engine↔shell integration, gestures, vision, agents manager, more apps, keyboard tiling, multi-desktops |
+| `m3-android-apps-integration`           | M3 (#6)            | Android device ecosystem, extended apps, integration layers, extra features |
 
 ### Which label should you look at?
 
@@ -74,6 +75,7 @@ Derived from the original MVP plan ownership, extended for the new modules:
 | `feat:agents-manager` | cohen , (one more person needed )                                |
 | `feat:memory`         | (assign in meeting — works with AI-Core and agents-manager)      |
 | `feat:integration`    | Ragahv (and who ever gets free)                                                                   |
+| `feat:extra-features` | (unassigned — pick up after p0/p1 core work in your module is done)                               |
 
 ---
 
@@ -132,7 +134,7 @@ Detailed integration roadmap & audit: [Milestone 1 Integration Plan](milestone-1
 
 ---
 
-## 4. Milestone 2 — Integration, Gestures, Vision, Agents Manager (issues #42–#64, #93–#101)
+## 4. Milestone 2 — Integration, Gestures, Vision, Agents Manager (issues #42–#64, #93–#101, #112–#113)
 
 ### Integration
 
@@ -142,6 +144,13 @@ Detailed integration roadmap & audit: [Milestone 1 Integration Plan](milestone-1
 | [#43](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/43) | Avatar reacts to voice and agent state                | p0  | ⬜     |
 | [#44](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/44) | Desktop bridge native transport (Tauri commands)      | p1  | ⬜     |
 | [#45](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/45) | Shared desktop event bus                              | p1  | ⬜     |
+
+### Window Manager / Tiling
+
+| #                                                                                   | Issue                                                                 | Pri | Status |
+| ----------------------------------------------------------------------------------- | --------------------------------------------------------------------- | --- | ------ |
+| [#112](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/112) | Hyprland-style keyboard tiling bindings, customizable in Settings     | p1  | ⬜     |
+| [#113](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/113) | Multiple desktops / virtual pages (Android-style)                     | p1  | ⬜     |
 
 ### Gestures
 
@@ -212,7 +221,7 @@ the M3 advanced remainder (graph/entity memory, semantic file RAG retention, pri
 
 ---
 
-## 5. Milestone 3 — Android, Apps, Integration (issues #65–#82)
+## 5. Milestone 3 — Android, Apps, Integration (issues #65–#82, #114–#122)
 
 ### Android device ecosystem
 
@@ -250,6 +259,20 @@ lifecycle, identity/session memory, and advanced RAG via #93–#101. #79 keeps t
 remainder: graph/entity memory, temporal multi-hop retrieval, graph-based identity enrichment,
 and privacy hardening across every projection.
 | [#81](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/81) | Updater and packaging pipeline        | p2  | ⬜     |
+
+### Extra Features
+
+| #                                                                                   | Issue                                                               | Pri | Status |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --- | ------ |
+| [#114](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/114) | Real terminal with safe command allow-list                          | p2  | ⬜     |
+| [#115](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/115) | Screen lock / secure login                                          | p2  | ⬜     |
+| [#116](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/116) | Quick settings panel (volume, brightness, wifi, bluetooth, DND)     | p2  | ⬜     |
+| [#117](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/117) | Wallpaper picker with per-desktop backgrounds                       | p2  | ⬜     |
+| [#118](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/118) | Task manager / process viewer for external Win32 processes          | p2  | ⬜     |
+| [#119](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/119) | Accessibility — screen reader labels, high-contrast theme, focus rings | p2  | ⬜     |
+| [#120](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/120) | Settings and layout import/export                                   | p2  | ⬜     |
+| [#121](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/121) | Power management — sleep, idle detection, lid-close handling        | p2  | ⬜     |
+| [#122](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/122) | Picture-in-picture for media widgets                                | p2  | ⬜     |
 
 ### Spikes & sign-off
 
@@ -289,7 +312,8 @@ and privacy hardening across every projection.
 | ------------------------- | ---------------------- | ----------------------- | ---------------------------- |
 | Web search                | #29, #25, #24          | — (feeds #42)          | —                           |
 | OS layout                 | #32, #30, #31, #26     | apps #63, #62           | #73, #74, #76                |
-| Window manager            | #33, #28               | —                      | —                           |
+| Window manager            | #33, #28               | #112, #113               | —                           |
+| Extra features            | —                     | —                       | #114, #115, #116, #117, #118, #119, #120, #121, #122 |
 | Voice                     | #34, #35, #37, #36     | #46                     | #69                          |
 | Automations               | #40, #38, #39          | #64, #42                | #71, #72, #75, #77, #80, #68 |
 | Engine↔shell integration | #41                    | #43, #45, #44           | #78, #79, #81, #82           |
@@ -306,7 +330,8 @@ M1: #34 (voice decision) → #41 (engine wiring) → #29 (search tools) → #42 
     → #25/#26 (widgets) → #35 → #37 (voice loop) → #32 (layout sign-off)
 M2: #54 → #55 → #56/#57/#58 (roster)     #47 → #48 → #49 (gestures) — independent track
       #93 → #94 → #95 → #96 → #97 (memory) — independent track
-M3: #65 → #66 → #67 → #68 (Android)      #82 (sign-off) last
+      #112 (keyboard tiling) → #113 (multi-desktops) — independent track
+M3: #65 → #66 → #67 → #68 (Android)      #114–#122 (extra features)      #82 (sign-off) last
 ```
 
 ---
