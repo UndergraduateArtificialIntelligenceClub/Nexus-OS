@@ -6,7 +6,7 @@
 
 import { allowsSize, getApp } from '@/apps/registry'
 import { COLS, ROWS, sizeDims } from '../layout'
-import { loadDesktop, type AppInstance, type DesktopState } from '../desktopStore'
+import { loadDesktop, type AppInstance, type DesktopState, type PageState } from '../desktopStore'
 
 const live = (s: DesktopState) => s.instances.filter((i) => !i.exiting)
 /** Instances holding grid cells. A fullscreen app keeps its cell for when it returns. */
@@ -69,9 +69,18 @@ export function checkInvariants(state: DesktopState): string[] {
 
 /** What a relaunch should read back: live instances without animation flags. */
 export function savedForm(state: DesktopState): DesktopState {
+  const strip = (page: PageState): PageState => ({
+    instances: page.instances
+      .filter((i) => !i.exiting)
+      .map(({ exiting: _, ...rest }): AppInstance => rest),
+    focusedId: page.focusedId,
+  })
   return {
+    pages: Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, strip(p)])),
+    activePageId: state.activePageId,
     instances: live(state).map(({ exiting: _, ...rest }) => rest),
     focusedId: state.focusedId,
+    stickyAppIds: state.stickyAppIds,
   }
 }
 

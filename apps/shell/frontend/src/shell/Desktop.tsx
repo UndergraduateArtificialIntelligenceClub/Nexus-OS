@@ -17,6 +17,7 @@ import { Spotlight } from './chrome/Spotlight'
 import { DotField, type Soul } from './DotField'
 import { InstanceHost } from './InstanceHost'
 import { WidgetGrid } from './WidgetGrid'
+import { createKeybindings, type KeybindingContext } from '@/keybindings'
 
 /** The whole screen. Providers first, then the layers back to front. */
 export function Desktop() {
@@ -107,35 +108,52 @@ function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps)
     return desktop.fullscreen('agents')
   }, [desk.instances, desktop])
 
-  // Desktop-wide keys. Layers that handle a key themselves (Spotlight, the dock, the
-  // avatar picker) stop it before it reaches here.
+  // Desktop-wide keys. Mod+key chords are dispatched to the keybinding registry
+  // (tiling, focus, workspaces, system); spotlight `/`, Escape-to-exit-fullscreen
+  // and the ⌘K toggle are handled here. Layers that handle a key themselves
+  // (Spotlight, the dock, the avatar picker) stop it before it reaches here.
   useEffect(() => {
+    const kb = createKeybindings()
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey
       const key = e.key.toLowerCase()
+
+      // ⌘K toggles spotlight even while it is open (muscle memory).
       if (mod && key === 'k') {
         e.preventDefault()
         if (spot.open) closeSpotlight()
         else openSpotlight()
         return
       }
-      if (spot.open) return
+
+      // While spotlight is open, only Escape and ⌘K close it; everything else
+      // is left to Spotlight itself so tiling chords don't fire behind it.
+      if (spot.open) {
+        if (e.key === 'Escape') {
+          e.preventDefault()
+          closeSpotlight()
+        }
+        return
+      }
+
+      const ctx: KeybindingContext = {
+        desktop,
+        say: (reply) => agent.say(reply),
+        openSpotlight,
+        closeSpotlight,
+        summonDock,
+        spotOpen: spot.open,
+      }
+      if (kb.dispatch(e, ctx)) return
+
       if (e.key === '/' && !mod && !isTyping(e.target)) {
         e.preventDefault()
         openSpotlight()
-      } else if (mod && e.key === '.') {
-        e.preventDefault()
-        summonDock()
-      } else if (e.key === 'Escape' && desk.instances.some((i) => i.mode === 'fullscreen' && !i.exiting)) {
+        return
+      }
+      if (e.key === 'Escape' && desk.instances.some((i) => i.mode === 'fullscreen' && !i.exiting)) {
         e.preventDefault()
         desktop.exitFullscreen()
-      } else if (mod && (key === 'm' || e.key === 'Enter')) {
-        const it = desk.instances.find((i) => i.id === desk.focusedId && !i.exiting)
-        if (!it) return
-        e.preventDefault()
-        if (key === 'm') agent.say(desktop.minimize(it.appId))
-        else if (it.mode === 'fullscreen') desktop.exitFullscreen()
-        else agent.say(desktop.fullscreen(it.appId))
       }
     }
     window.addEventListener('keydown', onKey)

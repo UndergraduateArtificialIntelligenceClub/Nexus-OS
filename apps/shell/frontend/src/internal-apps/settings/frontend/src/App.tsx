@@ -45,6 +45,13 @@ import {
 } from '@/wm/layout'
 import { defaultStorage, estimateUsage } from '@/storage'
 import type { AppProps } from '@/apps/types'
+import {
+  createKeybindings,
+  comboLabel,
+  IS_MAC,
+  MOD_LABEL,
+  type KeybindingAction,
+} from '@/keybindings'
 import './settings.css'
 
 // Settings: the switches the user can actually turn, and honest readouts for
@@ -280,6 +287,7 @@ export function SettingsApp({ size, mode }: AppProps) {
           </SettingsRow>
         ))}
       </SettingsSection>
+      <KeyboardSection />
     </SettingsTemplate>
   )
 }
@@ -672,6 +680,112 @@ function StorageSection({ engine }: { engine: EngineSettingsState }) {
           —
         </SettingsRow>
       )}
+    </SettingsSection>
+  )
+}
+
+/** Keyboard bindings editor: every tiling/focus/workspace/system action, user-rebindable. */
+function KeyboardSection() {
+  const [kb] = useState(() => createKeybindings())
+  const [capturing, setCapturing] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  const startCapture = (id: string) => {
+    setError(null)
+    setCapturing(id)
+  }
+  const cancelCapture = () => setCapturing(null)
+
+  useEffect(() => {
+    if (!capturing) return undefined
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCapturing(null)
+        return
+      }
+      const combo = kb.comboFromEvent(e)
+      if (!combo) return
+      e.preventDefault()
+      const conflict = kb.bind(capturing, combo)
+      setError(conflict ?? null)
+      setCapturing(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [capturing, kb])
+
+  const byCategory = Object.values(kb.actions).reduce<Record<string, KeybindingAction[]>>(
+    (acc, a) => {
+      ;(acc[a.category] ??= []).push(a)
+      return acc
+    },
+    {}
+  )
+
+  const categoryLabels: Record<string, string> = {
+    workspace: 'Workspaces (multi-desktop)',
+    window: 'Window focus',
+    tiling: 'Tiling & layout',
+    system: 'System',
+  }
+
+  const resetAction = (id: string) => {
+    kb.reset(id)
+    setError(null)
+  }
+
+  return (
+    <SettingsSection title="keyboard bindings">
+      <p className="w-settings-hint">
+        Click a chord to capture a new one. {`${MOD_LABEL} `}is{' '}
+        {IS_MAC ? '⌘ (Command)' : 'Ctrl'} on this machine. Conflicts are rejected and changes save
+        automatically.
+      </p>
+      {Object.entries(byCategory).map(([category, actions]) => (
+        <SettingsSection key={category} title={categoryLabels[category] ?? category}>
+          {actions.sort((a, b) => a.label.localeCompare(b.label)).map((action) => {
+            const current = kb.comboFor(action.id)
+            const isDefault = JSON.stringify(current) === JSON.stringify(action.default)
+            const isCapturing = capturing === action.id
+            return (
+              <SettingsRow
+                key={action.id}
+                label={action.label}
+                hint={action.description}
+                className="w-settings-keyrow"
+              >
+                <div className="w-settings-key-controls">
+                  {isCapturing ? (
+                    <span className="w-settings-capture">Press a key… (Esc to cancel)</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="nx-press w-settings-change-key"
+                      onClick={() => startCapture(action.id)}
+                      aria-label={`change binding for ${action.label}`}
+                    >
+                      <Kbd>{comboLabel(current)}</Kbd>
+                    </button>
+                  )}
+                  {!isDefault && (
+                    <button
+                      type="button"
+                      className="nx-press w-settings-reset-key"
+                      onClick={() => resetAction(action.id)}
+                      aria-label={`reset ${action.label} to default`}
+                    >
+                      reset
+                    </button>
+                  )}
+                  {error && capturing === action.id && (
+                    <span className="w-settings-key-error">{error}</span>
+                  )}
+                </div>
+              </SettingsRow>
+            )
+          })}
+        </SettingsSection>
+      ))}
     </SettingsSection>
   )
 }

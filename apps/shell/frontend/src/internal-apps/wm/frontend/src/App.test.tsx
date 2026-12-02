@@ -2,19 +2,25 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderWithProviders } from '@/ui/testing/fixtures'
-import type { DesktopState } from '@/wm/desktopStore'
+import type { AppInstance, DesktopState } from '@/wm/desktopStore'
 import { WmApp } from './App'
 
 // The window-manager widget: one row per open app, controls wired to the same
 // store commands the agent uses, roomy vs compact density, and fullscreen.
 
-const desk = (): DesktopState => ({
-  instances: [
+const desk = (): DesktopState => {
+  const instances: AppInstance[] = [
     { id: 'clock-1', appId: 'clock', size: '2x2', col: 0, row: 0, mode: 'widget' },
     { id: 'notes-1', appId: 'notes', size: '2x1', col: 2, row: 0, mode: 'minimized' },
-  ],
-  focusedId: null,
-})
+  ]
+  return {
+    pages: { 'desktop-1': { instances, focusedId: null } },
+    activePageId: 'desktop-1',
+    instances,
+    focusedId: null,
+    stickyAppIds: [],
+  }
+}
 
 const renderWm = (state: DesktopState, size: '2x1' | '2x2' = '2x2', mode: 'widget' | 'fullscreen' = 'widget') =>
   renderWithProviders(<WmApp instanceId="test" size={size} mode={mode} />, { desktop: state, theme: false })
@@ -32,7 +38,13 @@ describe('wm', () => {
   })
 
   it('shows the empty desk honestly', () => {
-    renderWm({ instances: [], focusedId: null })
+    renderWm({
+      pages: { 'desktop-1': { instances: [], focusedId: null } },
+      activePageId: 'desktop-1',
+      instances: [],
+      focusedId: null,
+      stickyAppIds: [],
+    })
     expect(screen.getByText('the desk is clear.')).toBeVisible()
   })
 
