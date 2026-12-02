@@ -3,6 +3,7 @@
 
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { RunSource } from '@/types/agentEvents'
+import type { SpeechSink } from '../voice/speechSink'
 import { isAnchor, type Anchor } from './anchors'
 
 export type AgentStatus = 'idle' | 'listening' | 'thinking' | 'speaking' | 'error'
@@ -41,7 +42,12 @@ export interface RunMeta {
 /** Turns a request into a reply. Gets the store so it can move the avatar. */
 export type AgentRun = (text: string, agent: AgentStore, meta: RunMeta) => Reply | Promise<Reply>
 
-export function createAgentStore(run: AgentRun) {
+export interface AgentStoreOptions {
+  sink?: SpeechSink
+}
+
+export function createAgentStore(run: AgentRun, options: AgentStoreOptions = {}) {
+  const sink = options.sink
   let state: AgentState = { status: 'idle', reply: '', replyError: false, replyId: 0, anchor: loadAnchor() }
   const listeners = new Set<() => void>()
   let settle = 0
@@ -55,9 +61,24 @@ export function createAgentStore(run: AgentRun) {
   const say = (reply: Reply | string) => {
     const { text, error } = typeof reply === 'string' ? { text: reply, error: false } : reply
     window.clearTimeout(settle)
-    set({ reply: text, replyError: !!error, replyId: state.replyId + 1, status: error ? 'error' : 'speaking' })
-    const ms = error ? ERROR_MS : Math.min(SPEAK_MAX, Math.max(SPEAK_MIN, text.length * CHAR_MS))
-    settle = window.setTimeout(() => set({ status: 'idle' }), ms)
+    const replyId = state.replyId + 1
+    const visualMin = error ? ERROR_MS : Math.min(SPEAK_MAX, Math.max(SPEAK_MIN, text.length * CHAR_MS))
+    set({ reply: text, replyError: !!error, replyId, status: error ? 'error' : 'speaking' })
+
+    const settleIdle = () => {
+      if (state.replyId !== replyId) return
+      set({ status: 'idle' })
+    }
+
+    if (sink && !error) {
+      void Promise.all([sink.speak(text, { source: 'run' }), new Promise<void>((r) => window.setTimeout(r, visualMin))]).then(
+        () => {
+          if (state.replyId === replyId && state.status === 'speaking') settleIdle()
+        },
+      )
+      return
+    }
+    settle = window.setTimeout(settleIdle, visualMin)
   }
 
   /**
@@ -144,11 +165,11 @@ function loadAnchor(): Anchor {
 
 const AgentContext = createContext<AgentStore | null>(null)
 
-export function AgentProvider({ children, run }: { children: ReactNode; run: AgentRun }) {
+export function AgentProvider({ children, run, sink }: { children: ReactNode; run: AgentRun; sink?: SpeechSink }) {
   // The store is made once; it always calls the latest `run`.
   const [box] = useState(() => ({ run }))
   box.run = run
-  const [store] = useState(() => createAgentStore((text, agent, meta) => box.run(text, agent, meta)))
+  const [store] = useState(() => createAgentStore((text, agent, meta) => box.run(text, agent, meta), { sink }))
   return <AgentContext.Provider value={store}>{children}</AgentContext.Provider>
 }
 

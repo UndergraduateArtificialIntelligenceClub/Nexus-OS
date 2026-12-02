@@ -113,8 +113,8 @@ Detailed integration roadmap & audit: [Milestone 1 Integration Plan](milestone-1
 | ----------------------------------------------------------------------------------- | ------------------------------------------------- | --- | ------ |
 | [#34](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/34) | Voice architecture decision spike (STT/TTS stack) | p0  | 🟨 decided (a) Web Speech + Piper/edge-tts: [decision](voice/decision.md) · [plan](voice/plan.md); bench pending |
 | [#35](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/35) | Speech-to-text mic capture wired to agent runs    | p0  | 🟨 done on `voice-tts`; `startRun` hookup waits on INT-1 |
-| [#36](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/36) | Text-to-speech output (Piper or edge-tts)         | p1  | ⬜     |
-| [#37](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/37) | Full voice loop end-to-end test                   | p0  | ⬜     |
+| [#36](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/36) | Text-to-speech output (Piper or edge-tts)         | p1  | 🟨 implemented on `voice-tts` — `POST /api/v1/voice/tts` + shell `SpeechSink`; see [tts-loop-plan](voice/tts-loop-plan.md) |
+| [#37](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/37) | Full voice loop end-to-end test                   | p0  | 🟨 mocked pipeline + checklist on `voice-tts`; real-device loop uses `VITE_NEXUS_ENGINE=1` until #41 |
 
 ### Automations
 

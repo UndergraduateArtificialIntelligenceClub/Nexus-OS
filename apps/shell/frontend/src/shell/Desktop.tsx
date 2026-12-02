@@ -6,7 +6,9 @@ import { AgentProvider, useAgent, type AgentRun } from './agent/agentStore'
 import { anchorPoint } from './agent/anchors'
 import { RosterSourceProvider } from './agent/rosterContext'
 import { subscribeRosterAggregate, type RosterAggregate, type RosterDressing } from './events/bus'
+import { createEngineAgentRun } from './agent/engineAgentRun'
 import { runCommand } from './agent/runCommand'
+import { createSpeechSink, SpeechSinkProvider } from './voice/speechSink'
 import { AgentAvatar, AVATAR_SIZE } from './avatar/AgentAvatar'
 import { Dock } from './chrome/Dock'
 import { FullscreenHost } from './chrome/FullscreenHost'
@@ -42,27 +44,38 @@ function AgentLayer() {
   useEffect(() => subscribeRosterAggregate(setAggregate), [])
   useEffect(() => roster.start(), [roster])
 
-  // `meta.source` is 'voice' for spoken requests. INT-1 replaces the local keyword agent with
-  // `engineClient.startRun(text, meta.source)`; until then voice text runs locally too.
-  const run: AgentRun = (text, agent) =>
-    runCommand(text, {
-      desktop,
-      theme,
-      setTheme,
-      moveAvatar: agent.setAnchor,
-      showDock: () => setDockSummon((n) => n + 1),
-    })
+  const engineUrl = (import.meta.env.VITE_NEXUS_ENGINE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
+  const sink = useMemo(() => createSpeechSink({ baseUrl: engineUrl }), [engineUrl])
+  const engineRun = useMemo(() => createEngineAgentRun({ desktop, baseUrl: engineUrl }), [desktop, engineUrl])
+  const useEngine = import.meta.env.VITE_NEXUS_ENGINE === '1'
+
+  const run: AgentRun = useCallback(
+    (text, agent, meta) =>
+      useEngine
+        ? engineRun(text, agent, meta)
+        : runCommand(text, {
+            desktop,
+            theme,
+            setTheme,
+            moveAvatar: agent.setAnchor,
+            showDock: () => setDockSummon((n) => n + 1),
+          }),
+    [useEngine, engineRun, desktop, theme, setTheme],
+  )
 
   return (
-    <AgentProvider run={run}>
-      <RosterSourceProvider source={roster}>
-        <DesktopScreen
-          dockSummon={dockSummon}
-          summonDock={() => setDockSummon((n) => n + 1)}
-          dressing={aggregate?.dressing ?? 'quiet'}
-        />
-      </RosterSourceProvider>
-    </AgentProvider>
+    <SpeechSinkProvider sink={sink}>
+      <AgentProvider run={run} sink={sink}>
+        <RosterSourceProvider source={roster}>
+          <DesktopScreen
+            sink={sink}
+            dockSummon={dockSummon}
+            summonDock={() => setDockSummon((n) => n + 1)}
+            dressing={aggregate?.dressing ?? 'quiet'}
+          />
+        </RosterSourceProvider>
+      </AgentProvider>
+    </SpeechSinkProvider>
   )
 }
 
@@ -74,12 +87,13 @@ interface SpotlightState {
 }
 
 interface DesktopScreenProps {
+  sink: ReturnType<typeof createSpeechSink>
   dockSummon: number
   summonDock: () => void
   dressing: RosterDressing
 }
 
-function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps) {
+function DesktopScreen({ sink, dockSummon, summonDock, dressing }: DesktopScreenProps) {
   const { theme, setTheme } = useTheme()
   const { state: desk, store: desktop } = useDesktop()
   const { state: agentState, store: agent } = useAgent()
@@ -108,6 +122,7 @@ function DesktopScreen({ dockSummon, summonDock, dressing }: DesktopScreenProps)
           voice: { text, id: ++previewId.current },
         }),
       onListeningChange: (listening) => (listening ? agent.listen() : agent.stopListening()),
+      beforeListen: () => sink.stop(),
     }),
   )
   usePushToTalk(voice, !spot.open)

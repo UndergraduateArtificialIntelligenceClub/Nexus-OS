@@ -215,7 +215,11 @@ listening starts while speaking ─▶ SpeechSink.stop() (barge-in)
 
 | Method | Path | Body | Returns | Status |
 |---|---|---|---|---|
-| `POST` | `/api/v1/voice/tts` | `{text, voice?}` | `audio/wav` | Planned (#36) |
+| `POST` | `/api/v1/voice/tts` | `{text, voice?}` | `audio/wav` (Piper / fixture) or `audio/mpeg` (edge-tts) | Implemented (#36) |
+
+**TTS env vars:** `NEXUS_TTS_PROVIDER` (`piper` default, `edge`, `none`, `fixture`), `NEXUS_PIPER_MODEL`, `NEXUS_PIPER_DATA_DIR`, `NEXUS_PIPER_BINARY`, `NEXUS_EDGE_VOICE`, `NEXUS_TTS_TIMEOUT_MS`, `NEXUS_TTS_FIXTURE`. Errors: `INVALID_INPUT` 400, `TTS_UNAVAILABLE` 503, `TTS_TIMEOUT` 504. Optional install: `pip install -r requirements-voice.txt`.
+
+**Shell playback (#36):** `src/shell/voice/speechSink.tsx`. Settings → “speak replies”. Mute / TTS failure → silent bubble; the run is unaffected. Opt-in engine asks: `VITE_NEXUS_ENGINE=1` (full INT-1 is #41). Manual loop: [`docs/voice/loop-checklist.md`](../voice/loop-checklist.md).
 
 **What leaves the machine.** Nexus sends only the final transcript to the engine; it never uploads audio. The recognizer is the webview's, though, and Chromium's streams mic audio to its vendor's speech service: Microsoft in WebView2/Edge, Google in Chrome. Voice input therefore needs network access and is not private to the device. The mic tooltip says so.
 

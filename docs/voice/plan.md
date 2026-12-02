@@ -97,7 +97,7 @@ Recognition lives in a small wrapper, so the rest of the shell never touches `Sp
 
 ## 3. Interfaces #36 and #37 build on
 
-**`SpeechSink`** (`src/shell/voice/speechSink.ts`, owned by #36; #35 only calls `stop()`):
+**`SpeechSink`** (`src/shell/voice/speechSink.tsx`, owned by #36; #35 only calls `stop()`):
 ```ts
 interface SpeechSink {
   speak(text: string, opts?: { source?: 'run' | 'alert' }): Promise<void> // resolves when playback ends or falls back
@@ -106,7 +106,7 @@ interface SpeechSink {
   subscribe(listener: () => void): () => void // playing/idle → drives agent 'speaking'
 }
 ```
-- `agentStore.say()` currently times `speaking` by text length. With a sink, `speaking` ends when `speak()` resolves (#36 changes `say`).
+- **Implemented on `voice-tts`:** sink + Settings mute + `agentStore.say()` waits on playback; barge-in via `beforeListen`. Engine route `POST /api/v1/voice/tts` (Piper / edge / none / fixture). Details: [`tts-loop-plan.md`](tts-loop-plan.md).
 - Degraded mode: on a failed or timed-out `/voice/tts`, or when muted, `speak()` resolves immediately and the reply bubble stays.
 
-**#37 mocked-edge pipeline test:** the fake `SpeechRecognition` (from #35) emits the phrase → preview → submit → a mocked engine client emits `agent.state` listening → thinking → speaking plus `run.response` → the sink receives `speech` and mocked `/voice/tts` returns fixture WAV → assert avatar status order and the sink call. Its phrases come from `scripts/voice-bench/phrases.json`.
+**#37 mocked-edge pipeline test:** **Implemented** as `src/shell/voice/voiceLoop.test.ts` + `tests/systems/test_voice_loop.py`. Manual checklist: [`loop-checklist.md`](loop-checklist.md). Latency script: `scripts/voice-bench/loop.py`. Opt-in live engine path: `VITE_NEXUS_ENGINE=1` (`engineAgentRun.ts`) until INT-1 (#41).

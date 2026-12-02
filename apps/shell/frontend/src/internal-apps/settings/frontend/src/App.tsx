@@ -1,6 +1,7 @@
-import { Kbd, Radio, RadioGroup, SettingsRow, SettingsSection, SettingsTemplate, useDesktopInstances } from '@/ui'
+import { Kbd, Radio, RadioGroup, SettingsRow, SettingsSection, SettingsTemplate, Switch, useDesktopInstances } from '@/ui'
 import { useTheme, type ThemeChoice } from '@/theme'
 import type { AppProps } from '@/apps/types'
+import { useSpeechSink } from '@/shell/voice/speechSink'
 import './settings.css'
 
 // Settings: the switches a user can actually turn today (the theme) plus honest
@@ -25,6 +26,7 @@ const isChoice = (v: string): v is ThemeChoice => THEMES.some((t) => t.id === v)
 
 export function SettingsApp({ size }: AppProps) {
   const { choice, setTheme } = useTheme()
+  const { sink, state: voiceState } = useSpeechSink()
   const instances = useDesktopInstances()
   const wide = size !== '1x1'
 
@@ -50,6 +52,15 @@ export function SettingsApp({ size }: AppProps) {
       <SettingsSection title="appearance">
         <SettingsRow label="theme" hint="system follows your OS">
           {themes}
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection title="voice">
+        <SettingsRow label="speak replies" hint="replies stay in the bubble when off">
+          <Switch
+            checked={!voiceState.muted}
+            onChange={(on) => sink.setMuted(!on)}
+            label="speak replies"
+          />
         </SettingsRow>
       </SettingsSection>
       <SettingsSection title="desk">
