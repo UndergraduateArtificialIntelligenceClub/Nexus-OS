@@ -42,7 +42,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent.core import CoreEngine
 from api.agents import AgentRoster
 from api.commands import AgentCommands, AgentNotFound
-from api.settings import SettingsError, UpdateSettingsBody, apply_persisted_engine_settings, get_settings, update_settings
+from api.settings import SettingsError, UpdateSettingsBody, apply_persisted_engine_settings, get_settings, provider_catalog, provider_models, update_settings
 from api.tools import PatchToolBody, list_tool_views, set_require_approval
 from api.events import CLIENT_EVENTS, EventType, Source, WsEnvelope, api_error
 from api.hub import SessionHub
@@ -260,6 +260,16 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
         except SettingsError as error:
             return _error(error.status, error.code, error.message)
         return {"settings": view}
+
+    @router.get("/providers")
+    async def list_providers() -> dict[str, Any]:
+        return {"providers": provider_catalog()}
+
+    @router.get("/providers/models")
+    async def list_provider_models(provider: Optional[str] = None, base_url: Optional[str] = None) -> dict[str, Any]:
+        engine = get_runtime().engine
+        models = await asyncio.to_thread(provider_models, engine, provider, base_url)
+        return {"provider": provider or engine.settings.model_provider, "models": models}
 
     @router.put("/workspaces/{workspace_id}")
     async def persist_workspace(workspace_id: str, body: PersistWorkspaceBody):

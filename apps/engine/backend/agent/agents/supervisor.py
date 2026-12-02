@@ -94,7 +94,14 @@ class Supervisor:
         elif _QUESTIONISH.search(objective):
             kind = "knowledge_answer"
         else:
-            kind = "knowledge_answer"
+            from agent.nlu.router import default_intent_router
+
+            decision = default_intent_router().classify(objective, threshold=0.45)
+            if decision.intent == "web_search" and decision.slots.get("query"):
+                return PlanIntent(kind="search_web", objective=objective, topic=str(decision.slots["query"]))
+            if decision.intent == "fetch_page" and decision.slots.get("url"):
+                return PlanIntent(kind="fetch_page", objective=objective, topic=str(decision.slots["url"]))
+            kind = "research_report" if decision.intent == "research_report" else "knowledge_answer"
         topic = _topic_of(objective)
         intent = PlanIntent(kind=kind, objective=objective, topic=topic)
         return intent

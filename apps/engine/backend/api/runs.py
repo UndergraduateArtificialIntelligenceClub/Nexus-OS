@@ -656,6 +656,9 @@ class RunManager:
         widgets = []
         # Use the gateway observation referenced by this run, including resumed
         # requests. Never reconstruct results from the agent's speech.
+        search_pages = []
+        fetched_pages = []
+        created_docs = []
         for request_id in dict.fromkeys(record.request_ids):
             if not result.receipt_refs:
                 break
@@ -663,18 +666,48 @@ class RunManager:
                 if row["event_type"] != "execution_observed":
                     continue
                 detail = json.loads(row["detail"])
-                if (detail.get("execution_id") not in result.receipt_refs
-                        or detail.get("adapter") != "python.search_web" or not detail.get("output")):
+                if detail.get("execution_id") not in result.receipt_refs or not detail.get("output"):
                     continue
-                page = detail["output"]
-                widgets.append({
-                    "kind": "search", "query": page["query"],
-                    "results": [{"title": hit["title"], "url": hit["url"],
-                                 "source": hit["source_name"], "snippet": hit.get("snippet") or ""}
-                                for hit in page["results"]],
-                    "cursor": page["page"].get("next_cursor"),
-                    "notice": " ".join(w["message"] for w in page.get("warnings", [])),
-                })
+                adapter = detail.get("adapter")
+                output = detail["output"]
+                if adapter == "python.search_web":
+                    search_pages.append(output)
+                elif adapter == "python.fetch_page" and output.get("article"):
+                    fetched_pages.append(output["article"])
+                elif adapter == "python.document_create" and output.get("title"):
+                    created_docs.append(output)
+
+        if created_docs:
+            doc = created_docs[-1]
+            widgets.append({
+                "kind": "article",
+                "title": doc["title"],
+                "blocks": [{"kind": "paragraph", "text": line} for line in str(doc.get("content") or result.response_text).splitlines() if line.strip()] or [{"kind": "paragraph", "text": result.response_text}],
+                "evidenceRefs": list(result.evidence_refs),
+            })
+        elif fetched_pages:
+            article = fetched_pages[-1]
+            widgets.append({
+                "kind": "article",
+                "title": article["title"],
+                "blocks": [{"kind": "paragraph", "text": line} for line in str(article.get("text") or "").splitlines() if line.strip()],
+                "evidenceRefs": list(dict.fromkeys([article["original_url"], article["final_url"]])),
+            })
+
+        for page in search_pages:
+            widgets.append({
+                "kind": "search", "query": page["query"],
+                "results": [{"title": hit["title"], "url": hit["url"],
+                             "source": hit["source_name"], "snippet": hit.get("snippet") or ""}
+                            for hit in page["results"]],
+                "cursor": page["page"].get("next_cursor"),
+                "notice": " ".join(w["message"] for w in page.get("warnings", [])),
+            })
+            if not created_docs and not fetched_pages:
+                inferred = _infer_media_widget(page["query"], page["results"])
+                if inferred is not None:
+                    widgets.append(inferred)
+
         record.response = {"speech": result.response_text, "widgets": widgets}
         self._touch(record, status="completed")
         self._publish(record, EventType.run_response, dict(record.response))
@@ -941,6 +974,81 @@ class RunManager:
         for run_id in finished[: max(0, len(finished) - _MAX_FINISHED_RUNS)]:
             del self._runs[run_id]
             self._roster.forget_run(run_id)
+
+
+def _resolve_video_embed(url: str) -> Optional[str]:
+    from urllib.parse import parse_qs, urlsplit
+
+    try:
+        parsed = urlsplit(url)
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower().removeprefix("www.")
+    if host in {"youtube.com", "m.youtube.com", "music.youtube.com"}:
+        if parsed.path == "/watch":
+            vid = parse_qs(parsed.query).get("v", [""])[0]
+            if vid:
+                return f"https://www.youtube-nocookie.com/embed/{vid}?rel=0"
+        for prefix in ("/shorts/", "/embed/", "/live/"):
+            if parsed.path.startswith(prefix):
+                vid = parsed.path[len(prefix):].split("/")[0]
+                if vid:
+                    return f"https://www.youtube-nocookie.com/embed/{vid}?rel=0"
+    if host == "youtu.be":
+        vid = parsed.path.lstrip("/").split("/")[0]
+        if vid:
+            return f"https://www.youtube-nocookie.com/embed/{vid}?rel=0"
+    if host == "vimeo.com":
+        parts = [p for p in parsed.path.split("/") if p]
+        if parts and parts[0].isdigit():
+            return f"https://player.vimeo.com/video/{parts[0]}"
+    return None
+
+
+def _infer_media_widget(query: str, results: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """Analyze search hits against user query to select video/image/report widget."""
+    if not results:
+        return None
+    q = query.lower()
+    wants_video = any(tok in q.split() for tok in ("video", "videos", "youtube", "yt", "watch", "clip", "trailer"))
+    wants_image = any(tok in q.split() for tok in ("image", "images", "photo", "photos", "picture", "pictures", "diagram", "wallpaper"))
+    wants_report = any(tok in q.split() for tok in ("report", "summary", "research", "compare", "comparison", "overview"))
+
+    for hit in results:
+        url = str(hit.get("url") or "")
+        embed = _resolve_video_embed(url)
+        if embed or url.lower().endswith((".mp4", ".webm", ".mov")):
+            if wants_video or embed:
+                return {
+                    "kind": "video",
+                    "src": url,
+                    "embedUrl": embed,
+                    "title": hit.get("title") or query,
+                    "source": hit.get("source_name") or "",
+                }
+
+    if wants_image:
+        for hit in results:
+            url = str(hit.get("url") or "")
+            if any(ext in url.lower() for ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")):
+                return {
+                    "kind": "image",
+                    "src": url,
+                    "alt": hit.get("title") or query,
+                    "source": hit.get("source_name") or "",
+                }
+
+    if wants_report:
+        blocks = [{"kind": "heading", "level": 1, "text": query}]
+        refs = []
+        for hit in results[:5]:
+            blocks.append({"kind": "heading", "level": 2, "text": f"{hit.get('title')} ({hit.get('source_name')})"})
+            blocks.append({"kind": "paragraph", "text": hit.get("snippet") or str(hit.get("url") or "")})
+            if hit.get("url"):
+                refs.append(str(hit["url"]))
+        return {"kind": "article", "title": f"Report: {query}", "blocks": blocks, "evidenceRefs": refs}
+
+    return None
 
 
 def _decision(answer: Any) -> str:

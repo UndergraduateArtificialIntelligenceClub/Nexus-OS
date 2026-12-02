@@ -77,6 +77,31 @@ def match_recipe(user_input: str, settings: Any) -> Optional[RecipeMatch]:
                 f"Which application is '{app}'?"
             ),
         )
+
+    # Local lightweight NLU fast-path for natural phrasing (e.g. "launch my notes",
+    # "check cpu usage", "clean up the grid") without waiting for an external LLM.
+    from agent.nlu.router import default_intent_router
+
+    known = {name.strip().lower() for name in settings.app_targets.split(",") if name.strip()}
+    decision = default_intent_router().classify(user_input, allowed_targets=known, threshold=0.48)
+    if decision.intent == "system_diagnostics":
+        return RecipeMatch(
+            recipe_id="system_diagnostics",
+            tool_id="system_diagnostics",
+            objective="Run local system diagnostics and record observations",
+            args={},
+            target_refs=["engine:local"],
+        )
+    if decision.intent == "tidy_desk":
+        return RecipeMatch("tidy_desktop", "tidy_desktop", "Tidy the desktop grid", target_refs=["engine:desktop"])
+    app = decision.slots.get("application_id")
+    if app and app in known:
+        if decision.intent == "open_app":
+            return RecipeMatch("open_application", "open_application", f"Open application {app}", {"application_id": app}, [f"app:{app}"])
+        if decision.intent == "close_app":
+            return RecipeMatch("close_application", "close_application", f"close {app}", {"application_id": app}, [f"app:{app}"])
+        if decision.intent == "fullscreen_app":
+            return RecipeMatch("fullscreen_application", "fullscreen_application", f"fullscreen {app}", {"application_id": app}, [f"app:{app}"])
     return None
 
 

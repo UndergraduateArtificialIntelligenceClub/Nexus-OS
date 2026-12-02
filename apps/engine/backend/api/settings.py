@@ -28,10 +28,11 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from agent.providers.catalog import PROVIDER_BY_ID, PROVIDER_CATALOG, PROVIDER_IDS, discover_models
 from config.engine_settings import EngineSettings
 
-# Model seam values mirror agent/providers/base.py build_model_client.
-MODEL_PROVIDERS = ("none", "ollama", "openai")
+# Model seam values mirror agent/providers/catalog.py PROVIDER_CATALOG.
+MODEL_PROVIDERS = PROVIDER_IDS
 # Values mirror search/config.py create_service.
 SEARCH_PROVIDERS = ("duckduckgo-google", "google-duckduckgo", "google", "duckduckgo")
 RETRIEVAL_MODES = ("live", "fixtures")
@@ -57,7 +58,7 @@ class UpdateSettingsBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # Model seam.
-    model_provider: Optional[Literal["none", "ollama", "openai"]] = None
+    model_provider: Optional[str] = None
     model_name: Optional[str] = Field(default=None, min_length=1, max_length=120)
     model_base_url: Optional[str] = Field(default=None, max_length=400)
     model_timeout_seconds: Optional[float] = Field(default=None, gt=0, le=600)
@@ -86,10 +87,20 @@ class UpdateSettingsBody(BaseModel):
                 raise ValueError("each approved_root must be a non-empty path")
         return value
 
+    @field_validator("model_provider")
+    @classmethod
+    def _known_provider(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        clean = value.strip().lower()
+        if clean not in PROVIDER_BY_ID:
+            raise ValueError(f"unsupported model_provider {value!r}")
+        return clean
+
     @field_validator("model_base_url")
     @classmethod
     def _http_url(cls, value: Optional[str]) -> Optional[str]:
-        if value is not None and not value.startswith(("http://", "https://")):
+        if value is not None and value != "" and not value.startswith(("http://", "https://")):
             raise ValueError("model_base_url must be an http(s) URL")
         return value
 
@@ -331,6 +342,29 @@ def retrieval_overrides(engine: Any) -> dict[str, Any]:
     return {key: overrides[key] for key in RETRIEVAL_KEYS if key in overrides}
 
 
+def provider_catalog() -> list[dict[str, Any]]:
+    return [
+        {
+            "id": spec.id,
+            "label": spec.label,
+            "protocol": spec.protocol,
+            "kind": spec.kind,
+            "default_base_url": spec.default_base_url,
+            "default_model": spec.default_model,
+            "requires_api_key": spec.requires_api_key,
+            "suggested_models": list(spec.suggested_models),
+        }
+        for spec in PROVIDER_CATALOG
+    ]
+
+
+def provider_models(engine: Any, provider_id: Optional[str] = None, base_url: Optional[str] = None) -> list[str]:
+    pid = (provider_id or engine.settings.model_provider or "none").strip().lower()
+    url = base_url or (engine.settings.model_base_url if pid == engine.settings.model_provider else None)
+    key = engine.settings.model_api_key if pid == engine.settings.model_provider else None
+    return discover_models(pid, base_url=url, api_key=key)
+
+
 __all__ = [
     "RETRIEVAL_KEYS",
     "SEARCH_PROVIDERS",
@@ -338,6 +372,8 @@ __all__ = [
     "UpdateSettingsBody",
     "apply_persisted_engine_settings",
     "get_settings",
+    "provider_catalog",
+    "provider_models",
     "retrieval_overrides",
     "settings_view",
     "update_settings",
