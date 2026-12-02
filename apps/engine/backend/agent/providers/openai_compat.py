@@ -7,10 +7,10 @@ dependency of every install.
 
 from __future__ import annotations
 
-import json
 from typing import Any, Optional
 
 from agent.providers.base import ModelUnavailable
+from agent.providers.catalog import extract_json_object
 
 
 class OpenAICompatModel:
@@ -20,34 +20,43 @@ class OpenAICompatModel:
         base_url: Optional[str],
         api_key: Optional[str],
         timeout_seconds: float,
+        *,
+        require_api_key: bool = True,
     ) -> None:
-        if not api_key:
-            raise ModelUnavailable("openai provider selected without NEXUS_MODEL_API_KEY")
+        if require_api_key and not api_key:
+            raise ModelUnavailable("provider selected without NEXUS_MODEL_API_KEY")
         try:
             from openai import AsyncOpenAI
         except Exception as error:  # SDK not installed / broken environment
             raise ModelUnavailable(f"openai SDK unavailable: {error}") from error
         self._client = AsyncOpenAI(
-            api_key=api_key, base_url=base_url, timeout=timeout_seconds
+            api_key=api_key or "local-no-key",
+            base_url=base_url or None,
+            timeout=timeout_seconds,
         )
         self._name = name
 
     async def complete_json(self, system: str, user: str, schema_name: str) -> dict[str, Any]:
+        messages = [
+            {"role": "system", "content": f"{system}\nRespond with valid JSON only."},
+            {"role": "user", "content": user},
+        ]
         try:
-            response = await self._client.chat.completions.create(
-                model=self._name,
-                response_format={"type": "json_object"},
-                messages=[
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-            )
+            try:
+                response = await self._client.chat.completions.create(
+                    model=self._name,
+                    response_format={"type": "json_object"},
+                    messages=messages,
+                )
+            except Exception:
+                # Some OpenAI-compatible servers and models reject response_format; retry plain.
+                response = await self._client.chat.completions.create(
+                    model=self._name,
+                    messages=messages,
+                )
             content = response.choices[0].message.content or ""
-            parsed = json.loads(content)
-            if not isinstance(parsed, dict):
-                raise ModelUnavailable("openai returned non-object JSON")
-            return parsed
+            return extract_json_object(content)
         except ModelUnavailable:
             raise
         except Exception as error:
-            raise ModelUnavailable(f"openai call failed: {error}") from error
+            raise ModelUnavailable(f"openai-compatible call failed: {error}") from error
