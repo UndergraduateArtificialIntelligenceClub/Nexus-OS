@@ -195,6 +195,12 @@ def build_main_graph(services: CoreServices):
             if row["status"] in _NOT_DISPATCHABLE:
                 continue
             dispatchable.append(task_id)
+        # Task-queue priority (#39): the ready set drains highest priority
+        # first; equal priorities keep plan order (stable sort). Dependencies
+        # already gated this set - priority only orders ready work.
+        dispatchable.sort(
+            key=lambda task_id: -int((repos.tasks.get(task_id) or {}).get("priority", 5))
+        )
         limit = max(settings.max_parallel_tasks, 1)
         batch, deferred = dispatchable[:limit], dispatchable[limit:]
 
@@ -216,7 +222,7 @@ def build_main_graph(services: CoreServices):
         repos.audit.append(
             "node_dispatch_ready_tasks", envelope.request_id, None,
             {"parallel": len(batch), "deferred": deferred,
-             "waiting": waiting},
+             "waiting": waiting, "order": dispatchable},
         )
         return {
             "results": dispatched,

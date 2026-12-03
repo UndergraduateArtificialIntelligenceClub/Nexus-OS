@@ -123,7 +123,7 @@ Detailed integration roadmap & audit: [Milestone 1 Integration Plan](milestone-1
 | #                                                                                   | Issue                                                            | Pri | Status |
 | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --- | ------ |
 | [#38](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/38) | Automation migration inventory + wave-1 ports (Brahma reference) | p1  | ⬜     |
-| [#39](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/39) | Multi-step task runtime (planner / executor / task queue port)   | p1  | ⬜     |
+| [#39](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/39) | Multi-step task runtime (planner / executor / task queue port)   | p1  | ✅     |
 | [#40](https://github.com/UndergraduateArtificialIntelligenceClub/Nexus-OS/issues/40) | Fix or remove the legacy ReAct loop (/agent/invoke 503 paths)    | p1  | ⬜     |
 
 ### Integration

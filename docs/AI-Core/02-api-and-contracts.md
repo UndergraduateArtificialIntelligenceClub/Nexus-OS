@@ -87,6 +87,7 @@ type TaskPacket = {
   scope: { allowed_targets: string[]; max_steps: number; deadline_at?: string };
   idempotency_key: string;
   attempt: number;
+  priority?: number; // 1..9, default 5; higher dispatches first among ready tasks (issue #39)
 };
 ~~~
 

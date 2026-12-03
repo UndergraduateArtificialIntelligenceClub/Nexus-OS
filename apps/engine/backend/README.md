@@ -51,6 +51,12 @@ deterministic behavior with a typed `MODEL_UNAVAILABLE` note.
   runs streamed over a per-session WebSocket, confirm/clarify interrupts that
   resume the same run, cancel, and `ui.command`/`ui.command.ack` as the live
   desktop bridge transport. See `docs/AI-Core/07-api-flow.md`.
+- **Task runtime** (#39, +4 tests in `tests/systems/test_task_runtime.py`):
+  the task queue inside the main graph — status/priority/cancel semantics
+  (`TaskPacket.priority` 1–9, highest-first drain of the ready set,
+  run-level cooperative cancel), the RETRY/WAIT/ABORT/SKIP triage mapping,
+  and the one-orchestrator composition decision. See
+  `docs/AI-Core/08-task-runtime.md`.
 - **Phase 4/5** (later): memory consolidation loops and crash/restart tests.
 
 ## Tech Stack
