@@ -59,6 +59,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   objective TEXT NOT NULL,
   status TEXT NOT NULL,
   attempt INTEGER NOT NULL DEFAULT 0,
+  priority INTEGER NOT NULL DEFAULT 5,
   payload TEXT NOT NULL,
   created_at TEXT NOT NULL
 );

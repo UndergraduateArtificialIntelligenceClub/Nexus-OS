@@ -155,9 +155,9 @@ class TaskRepository(BaseRepository):
         self._exec(
             """
             INSERT OR REPLACE INTO tasks
-              (task_id, request_id, parent_task_id, assigned_to, objective, status, attempt, payload, created_at)
+              (task_id, request_id, parent_task_id, assigned_to, objective, status, attempt, priority, payload, created_at)
             VALUES
-              (:tid, :rid, :ptid, :agent, :obj, :status, :attempt, :payload, :ts)
+              (:tid, :rid, :ptid, :agent, :obj, :status, :attempt, :priority, :payload, :ts)
             """,
             {
                 "tid": packet.task_id,
@@ -167,6 +167,7 @@ class TaskRepository(BaseRepository):
                 "obj": packet.objective,
                 "status": status,
                 "attempt": packet.attempt,
+                "priority": packet.priority,
                 "payload": _payload(packet),
                 "ts": utc_now_iso(),
             },
