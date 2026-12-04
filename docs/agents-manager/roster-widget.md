@@ -32,11 +32,16 @@ activity                         role
   engine's pending interrupt as an `InterruptPanel` rendered on that row
   (#58) - one decision, one run, never a panel over the roster - and
   answering resolves through the run's `resume`.
+- **duties** (#59): a scheduled duty is a standing row (`role: duty`). Idle, its
+  time cell shows the next run (`next 08:00`) and it offers `run now`; while
+  its run waits it offers `open`; a failed duty offers `run now` again. The
+  detail pane shows its schedule, next run, missed-run policy and last run.
+  See [duties-and-actions.md](../automations/duties-and-actions.md).
 
 Rows are grouped by run, newest run first. Inside a run they keep the engine's
 creation order: the supervisor, then its task agents (indented). Labels repeat
 across runs (every supervisor is `supervisor`), so the grouping is what keeps
-rows readable.
+rows readable. Duty rows follow the runs, in creation order, unindented.
 
 In `2x2`, `4x2` and fullscreen, a detail pane shows the selected agent's full
 activity, agent id and run id.
@@ -49,7 +54,7 @@ calls `start()` on mount and the returned stop function on unmount.
 | Source | Used by | Data |
 |---|---|---|
 | `liveRosterSource()` | the app | `GET /api/v1/agents?session_id=` to catch up, then `agent.updated` events |
-| `fixtureRosterSource()` | tests; offline development with `VITE_NEXUS_ROSTER=fixture` | six runs that cover every status, in the contract's exact shape, behind a simulated engine |
+| `fixtureRosterSource()` | tests; offline development with `VITE_NEXUS_ROSTER=fixture` | six runs that cover every status and two scheduled duties, in the contract's exact shape, behind a simulated engine |
 
 The fixture is never a fallback for a lost engine. Its dummy rows ride a
 simulated engine: a verb answers after a short beat (the optimistic flip is

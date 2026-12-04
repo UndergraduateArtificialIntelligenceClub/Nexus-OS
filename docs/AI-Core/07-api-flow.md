@@ -38,7 +38,11 @@ shell ══WS═══▶ ui.command.ack, wm.state
 | `POST` | `/api/v1/agents/{agent_id}/resume` | – | Continue a **paused** run from its checkpoint (not the interrupt answer) |
 | `POST` | `/api/v1/agents/{agent_id}/cancel` | – | Stop the agent's run, without asking: the in-flight call completes first, then the run closes |
 | `POST` | `/api/v1/agents/{agent_id}/retry` | – | A failed run restarts as a new run of the same request; a failed task re-runs a new attempt |
-| `POST` | `/api/v1/agents/{agent_id}/run_now` | – | Start planned (idle) work now, when its own dependencies are satisfied |
+| `POST` | `/api/v1/agents/{agent_id}/run_now` | – | Start planned (idle) work now, when its own dependencies are satisfied; on a duty row, start the duty's request as a new run |
+| `GET` | `/api/v1/duties` | – | `{duties: [Duty]}`: scheduled duties (#59). See [duties and actions](../automations/duties-and-actions.md) |
+| `POST` | `/api/v1/duties` | `{label, request, schedule: {kind: "daily"\|"once", at}, missed_run?: "run_on_boot"\|"skip"}` | `201 {duty}`; the duty appears as an idle roster row in every session |
+| `PATCH` | `/api/v1/duties/{duty_id}` | `{schedule?, missed_run?}` | `{duty}`, `404` when unknown |
+| `DELETE` | `/api/v1/duties/{duty_id}` | – | `{duty}`; its row closes as `done` (`duty removed`), `404` when unknown |
 | `GET` | `/api/v1/tools` | – | `{tools: [...]}`: registered tool contracts incl. `input_schema` (JSON Schema), plus `scope` (`read`\|`mutate`\|`network`), `policy` (`auto_approve`\|`approval_required`\|`denied`, the static outcome with user overrides applied), `require_approval` (user override), `policy_locked` (approval already required without the override) and `last_used_at` (latest `tool_executions.started_at`, or `null`) |
 | `PATCH` | `/api/v1/tools/{tool_id}` | `{require_approval: bool}` | `{tool}` view as above. **Tighten-only:** `true` stores an override in `tool_policy_overrides` that the policy and the gateway's read-only bypass both honour; `false` clears it but never loosens a locked tool. Appends audit `tool_policy_changed`. 404 `TOOL_UNAVAILABLE`, 400 for other fields |
 | `GET` | `/api/v1/health` | – | `{status, service, api_version, model_provider}` |
@@ -93,7 +97,7 @@ Events only go to sockets of the same `session_id`. If no socket is open, events
 | Name | Values |
 |---|---|
 | `agent.state` | `idle`, `listening`, `thinking`, `acting`, `waiting`, `speaking`, `error` |
-| `source` | `voice`, `text`, `ui` |
+| `source` | `voice`, `text`, `ui`, `schedule` (a duty came due, #59) |
 | interrupt `kind` | `confirm`, `clarify` |
 | task `status` | `queued`, `running`, `done`, `failed`, `skipped` (only `done`/`failed`/`skipped` are emitted today) |
 | `run.completed` `status` | `ok`, `failed`, `cancelled` |
@@ -114,6 +118,7 @@ REST run `status` (`GET /agent/runs/{run_id}`) is `received`, `running`, `awaiti
 | `cancel` | supervisor / task | run / a running or waiting task | On a supervisor, the same cooperative stop: the in-flight call completes first, then the run closes. On a task, only its own `retry` / `run_now` pass stops (hard); work dispatched by the main graph has no per-task node boundary and answers `409` — use the run's cancel. A started call without a receipt reconciles as `unknown_outcome`. Stopping work that already needed approval asks for it again through `run.interrupt` |
 | `retry` | supervisor / task | failed run / errored task | The run restarts as a new run of the same request; the task re-runs a fresh bounded pass (attempt + 1) while its run is paused |
 | `run_now` | task | `idle`, deps satisfied, run paused | The planned task starts now; if its pass needs a human, the paused run takes the interrupt, so the ask stays answerable |
+| `run_now` | duty | `idle` or `error`, its last run finished | The duty's request starts as a new run (#59); `409` while its last run is still going. Duty rows have no other verb |
 
 Worker passes cannot be paused or resumed individually (they run inside the graph's nodes) — those verbs are supervisor-only and refused with `409` on a task row. A task's `cancel` stops only the bounded pass a `retry` / `run_now` started; the run and its other tasks keep going.
 

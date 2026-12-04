@@ -10,6 +10,10 @@
     POST /api/v1/agents/{agent_id}/cancel      perform them (cancel completes the
     POST /api/v1/agents/{agent_id}/retry       in-flight call first, then stops;
     POST /api/v1/agents/{agent_id}/run_now    404 for unknown agents)
+    GET  /api/v1/duties                        scheduled duties (#59)
+    POST /api/v1/duties                        add a duty           -> 201
+    PATCH /api/v1/duties/{duty_id}             change its schedule / missed-run policy
+    DELETE /api/v1/duties/{duty_id}            remove a duty
     GET  /api/v1/tools                         registered tools + scope, policy, last use
     PATCH /api/v1/tools/{tool_id}              require approval for a tool (tighten-only)
     GET  /api/v1/settings                      effective engine settings (secrets as flags)
@@ -43,6 +47,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent.core import CoreEngine
 from api.agents import AgentRoster
 from api.commands import AgentCommands, AgentNotFound
+from api.duties import CreateDutyBody, DutyNotFound, DutyService, UpdateDutyBody
 from api.settings import SettingsError, UpdateSettingsBody, apply_persisted_engine_settings, get_settings, provider_catalog, provider_models, update_settings
 from api.tools import PatchToolBody, list_tool_views, set_require_approval
 from api.events import CLIENT_EVENTS, EventType, Source, WsEnvelope, api_error
@@ -51,6 +56,7 @@ from api.runs import RunConflict, RunManager, RunNotFound
 from api.ui_bridge import UiCommandBridge
 from api.voice import create_tts_routes
 from config.engine_settings import EngineSettings, load_settings
+from scheduler import Scheduler
 from voice.tts import TtsProvider, build_tts
 
 PREFIX = "/api/v1"
@@ -66,6 +72,8 @@ class ApiRuntime:
     roster: AgentRoster
     commands: AgentCommands
     tts: TtsProvider
+    scheduler: Scheduler
+    duties: DutyService
 
     @classmethod
     def build(cls, settings: Optional[EngineSettings] = None) -> "ApiRuntime":
@@ -78,16 +86,27 @@ class ApiRuntime:
         roster = AgentRoster(hub)
         engine.worker.add_listener(roster.on_worker)
         runs = RunManager(engine, hub, roster)
+        # One engine-side scheduler (#59); duties are its first consumer.
+        scheduler = Scheduler(engine.repos)
+        duties = DutyService(scheduler, roster, runs)
         return cls(
             engine=engine,
             hub=hub,
             runs=runs,
             roster=roster,
-            commands=AgentCommands(engine, hub, roster, runs),
+            commands=AgentCommands(engine, hub, roster, runs, duties),
             tts=build_tts(settings),
+            scheduler=scheduler,
+            duties=duties,
         )
 
+    async def start(self) -> None:
+        """Background work that needs the event loop: the scheduler catches
+        up on missed slots, then keeps time."""
+        await self.scheduler.start()
+
     async def aclose(self) -> None:
+        await self.scheduler.stop()
         await self.engine.aclose()
 
 
@@ -245,6 +264,35 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
     @router.post("/agents/{agent_id}/run_now", status_code=202)
     async def run_now_agent(agent_id: str):
         return await _agent_verb("run_now", agent_id, get_runtime().commands.run_now)
+
+    # -- Scheduled duties (#59): standing roster rows on the engine scheduler.
+
+    @router.get("/duties")
+    async def list_duties() -> dict[str, Any]:
+        return {"duties": get_runtime().duties.list()}
+
+    @router.post("/duties", status_code=201)
+    async def create_duty(body: CreateDutyBody):
+        try:
+            return {"duty": get_runtime().duties.create(body)}
+        except ValueError as error:
+            return _error(400, "INVALID_INPUT", str(error))
+
+    @router.patch("/duties/{duty_id}")
+    async def update_duty(duty_id: str, body: UpdateDutyBody):
+        try:
+            return {"duty": get_runtime().duties.update(duty_id, body)}
+        except DutyNotFound:
+            return _error(404, "NOT_FOUND", f"duty {duty_id} does not exist")
+        except ValueError as error:
+            return _error(400, "INVALID_INPUT", str(error))
+
+    @router.delete("/duties/{duty_id}")
+    async def delete_duty(duty_id: str):
+        try:
+            return {"duty": get_runtime().duties.remove(duty_id)}
+        except DutyNotFound:
+            return _error(404, "NOT_FOUND", f"duty {duty_id} does not exist")
 
     @router.get("/tools")
     async def list_tools() -> dict[str, Any]:

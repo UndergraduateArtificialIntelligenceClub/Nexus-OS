@@ -4,7 +4,8 @@
 /** What the avatar should show. `acting` and `waiting` can render as `thinking` until they get art. */
 export type AgentStateName = 'idle' | 'listening' | 'thinking' | 'acting' | 'waiting' | 'speaking' | 'error'
 
-export type RunSource = 'voice' | 'text' | 'ui'
+/** `schedule`: a scheduled duty came due (#59). */
+export type RunSource = 'voice' | 'text' | 'ui' | 'schedule'
 
 /** API-level run status. */
 export type RunStatus = 'received' | 'running' | 'awaiting_input' | 'paused' | 'completed' | 'failed' | 'cancelled'
@@ -21,21 +22,43 @@ export type AgentStatus = 'idle' | 'running' | 'waiting' | 'paused' | 'done' | '
 /** Per-agent command verbs (#57): the engine's per-agent control surface. `open` is not a command - it routes the row into `InterruptPanel` (#58). */
 export type AgentCommandVerb = 'pause' | 'resume' | 'cancel' | 'retry' | 'run_now'
 
-/** One engine agent: `supervisor` per run, or one worker per task.
- *  Contract: docs/agents-manager/agent-identity.md. */
+/** When a duty is due (#59): `daily` at local `HH:MM`, or `once` at an ISO time. */
+export interface DutySchedule {
+  kind: 'daily' | 'once'
+  at: string
+}
+
+/** A slot that passed while the engine was off: run it once at boot, or skip it. */
+export type MissedRunPolicy = 'run_on_boot' | 'skip'
+
+/** What a duty row adds to its identity (#59). Design: docs/automations/duties-and-actions.md. */
+export interface DutyInfo {
+  duty_id: string
+  schedule: DutySchedule
+  missed_run: MissedRunPolicy
+  /** Next slot (ISO 8601, UTC); null when nothing is left to run. */
+  next_run_at: string | null
+  last_run_at: string | null
+}
+
+/** One engine agent: `supervisor` per run, one worker per task, or one
+ *  scheduled duty (#59). Contract: docs/agents-manager/agent-identity.md. */
 export interface AgentIdentity {
-  /** `supervisor:<run_id>` or the task id. Stable for the agent's lifetime. */
+  /** `supervisor:<run_id>`, the task id, or `duty:<duty_id>`. Stable for the agent's lifetime. */
   agent_id: string
-  /** supervisor | discovery | knowledge | desktop | recipe */
+  /** supervisor | discovery | knowledge | desktop | recipe | duty */
   role: string
   label: string
   status: AgentStatus
   /** When the current status began (ISO 8601). */
   since: string
-  owner_run_id: string
+  /** The run the agent works for; a duty's latest run, null before its first. */
+  owner_run_id: string | null
   /** Short text: what it is doing now, or how it ended. */
   last_activity: string
   updated_at: string
+  /** Duty rows only. */
+  duty?: DutyInfo
 }
 
 /** What a tool can touch (Tools manager, issue #30). */

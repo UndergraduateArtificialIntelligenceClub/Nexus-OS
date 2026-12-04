@@ -27,5 +27,7 @@ export interface AppDef {
   /** 'mvp' apps come from the todo doc; 'later' ones are extras. */
   phase: 'mvp' | 'later'
   component: ComponentType<AppProps>
-  // actions?: AgentAction[]  (deferred: apps declaring agent actions, after the Automations design)
+  // No `actions` field, by decision (#59): agent actions are engine tools (registry + policy +
+  // gateway), app effects are ui.command mappings, scheduled work is a duty.
+  // See docs/automations/duties-and-actions.md §5.
 }

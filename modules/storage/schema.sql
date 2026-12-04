@@ -197,3 +197,24 @@ CREATE TABLE IF NOT EXISTS engine_settings (
   value TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+
+-- Engine scheduler jobs (issue #59): one table, one timer, many consumers.
+-- ``kind`` names the consumer that fires the job (``duty`` for roster duties;
+-- the reminders runtime, #64, registers its own kind). ``schedule`` is JSON
+-- ({"kind": "daily", "at": "07:00"} local time, or {"kind": "once", "at": ISO});
+-- ``next_run_at`` is UTC ISO, NULL once nothing is left to run. ``payload`` is
+-- consumer-owned JSON (a duty keeps its request text there).
+CREATE TABLE IF NOT EXISTS scheduled_jobs (
+  job_id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  label TEXT NOT NULL,
+  schedule TEXT NOT NULL,
+  missed_run TEXT NOT NULL DEFAULT 'skip',
+  payload TEXT NOT NULL DEFAULT '{}',
+  next_run_at TEXT,
+  last_run_at TEXT,
+  last_status TEXT,
+  last_note TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
