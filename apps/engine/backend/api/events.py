@@ -73,6 +73,7 @@ class Source(str, Enum):
     voice = "voice"
     text = "text"
     ui = "ui"
+    schedule = "schedule"  # a scheduled duty came due (#59)
 
 
 class InterruptKind(str, Enum):

@@ -11,7 +11,9 @@ import type {
   AgentCommandVerb,
   AgentIdentity,
   AgentStatus,
+  DutySchedule,
   Interrupt,
+  MissedRunPolicy,
   RunView,
   ServerEvent,
 } from '@/types/agentEvents'
@@ -33,16 +35,28 @@ export type RosterConnection = 'fixture' | 'connecting' | 'live' | 'offline'
 /** One engine agent as the widget renders it (an `AgentIdentity` with parsed times). */
 export interface AgentRow {
   id: string
-  /** supervisor | discovery | knowledge | desktop | recipe */
+  /** supervisor | discovery | knowledge | desktop | recipe | duty */
   role: string
   label: string
   status: AgentStatus
   /** When the current status began (epoch ms). */
   since: number
-  runId: string
+  /** The run it works for; a duty's latest run, null before its first (#59). */
+  runId: string | null
   /** What it is doing now, or how it ended. */
   activity: string
   updatedAt: number
+  /** Scheduled duties only (#59). */
+  duty: RowDuty | null
+}
+
+/** A duty row's schedule, as the engine reports it (#59). */
+export interface RowDuty {
+  schedule: DutySchedule
+  missedRun: MissedRunPolicy
+  /** The next slot (epoch ms); null when nothing is left to run. */
+  nextRunAt: number | null
+  lastRunAt: number | null
 }
 
 export interface RosterSnapshot {
@@ -101,9 +115,19 @@ export interface RosterFeed {
  * task agents carry the verbs of their own bounded pass: `open` while
  * waiting, `cancel` while running or waiting, `retry` after a failure, and
  * `run_now` when planned work is idle. Cancelling a task stops its pass, not
- * its siblings or the run.
+ * its siblings or the run. A scheduled duty (#59) has one verb, `run_now`,
+ * between runs (idle, or after a failed run), and `open` while its run waits
+ * on a decision.
  */
 export function verbsFor(row: Pick<AgentRow, 'role' | 'status'>): AgentVerb[] {
+  if (row.role === 'duty') {
+    switch (row.status) {
+      case 'idle':
+      case 'error': return ['run_now']
+      case 'waiting': return ['open']
+      default: return []
+    }
+  }
   if (row.role === 'supervisor') {
     switch (row.status) {
       case 'running': return ['pause', 'cancel']
@@ -132,15 +156,33 @@ export function toRow(agent: AgentIdentity): AgentRow {
     runId: agent.owner_run_id,
     activity: agent.last_activity,
     updatedAt: Date.parse(agent.updated_at),
+    duty: agent.duty
+      ? {
+          schedule: agent.duty.schedule,
+          missedRun: agent.duty.missed_run,
+          nextRunAt: agent.duty.next_run_at ? Date.parse(agent.duty.next_run_at) : null,
+          lastRunAt: agent.duty.last_run_at ? Date.parse(agent.duty.last_run_at) : null,
+        }
+      : null,
   }
 }
+
+const sameDuty = (a: RowDuty | null, b: RowDuty | null) =>
+  a === b || (a !== null && b !== null &&
+    a.nextRunAt === b.nextRunAt &&
+    a.lastRunAt === b.lastRunAt &&
+    a.missedRun === b.missedRun &&
+    a.schedule.kind === b.schedule.kind &&
+    a.schedule.at === b.schedule.at)
 
 const sameRow = (a: AgentRow, b: AgentRow) =>
   a.status === b.status &&
   a.activity === b.activity &&
   a.since === b.since &&
   a.updatedAt === b.updatedAt &&
-  a.label === b.label
+  a.label === b.label &&
+  a.runId === b.runId &&
+  sameDuty(a.duty, b.duty)
 
 /**
  * Upsert by agent id. Returns the same array when nothing changed, and keeps
@@ -223,7 +265,7 @@ export function fixtureRosterSource(agents: readonly AgentIdentity[] = fixtureAg
     snapshot = { rows, connection: 'fixture', frozenAt: null }
     emit()
   }
-  const settleRun = (runId: string, status: AgentStatus, activity: string) => {
+  const settleRun = (runId: string | null, status: AgentStatus, activity: string) => {
     const crew = rows.filter((row) => row.runId === runId
       && row.status !== 'done' && row.status !== 'error')
     for (const member of crew) settle(member.id, status, activity)
@@ -241,6 +283,9 @@ export function fixtureRosterSource(agents: readonly AgentIdentity[] = fixtureAg
     command(agentId, verb) {
       const row = rows.find((candidate) => candidate.id === agentId)
       if (!row) return Promise.reject(new Error(`${agentId} is not on the fixture roster`))
+      if (row.role === 'duty' && verb !== 'run_now') {
+        return Promise.reject(new Error(`${agentId} is a scheduled duty; its one verb is run_now`))
+      }
       switch (verb) {
         case 'pause':
           // The engine halts the whole run at the next node boundary: the
@@ -282,6 +327,12 @@ export function fixtureRosterSource(agents: readonly AgentIdentity[] = fixtureAg
           return beat(() => settle(agentId, 'running', 'retrying the failed work'))
             .then(() => beat(() => settle(agentId, 'done', 'recovered on the retry')))
         case 'run_now':
+          if (row.role === 'duty') {
+            // A duty runs its request afresh, then stands idle until its
+            // next slot (#59).
+            return beat(() => settle(agentId, 'running', 'started by run now'))
+              .then(() => beat(() => settle(agentId, 'idle', 'last run done: finished the duty')))
+          }
           return beat(() => settle(agentId, 'running', 'running the planned work'))
             .then(() => beat(() => settle(agentId, 'done', 'finished the planned work')))
         default:
@@ -442,16 +493,22 @@ export function defaultRosterSource(): RosterSource {
 /**
  * Runs newest first; inside a run, the engine's creation order (the
  * supervisor, then its task agents). Labels repeat across runs ("supervisor"),
- * so the run grouping is what makes rows readable.
+ * so the run grouping is what makes rows readable. Scheduled duties (#59) are
+ * standing rows, not one run's crew: they follow, in creation order.
  */
 export function orderRows(rows: readonly AgentRow[]): AgentRow[] {
-  const runs = new Map<string, AgentRow[]>()
+  const runs = new Map<string | null, AgentRow[]>()
+  const duties: AgentRow[] = []
   for (const row of rows) {
+    if (row.role === 'duty') {
+      duties.push(row)
+      continue
+    }
     const group = runs.get(row.runId)
     if (group) group.push(row)
     else runs.set(row.runId, [row])
   }
-  return [...runs.values()].reverse().flat()
+  return [...[...runs.values()].reverse().flat(), ...duties]
 }
 
 export function rosterCounts(rows: readonly AgentRow[]): Record<AgentStatus, number> {
@@ -496,7 +553,25 @@ export function formatElapsed(since: number | null, now = Date.now()): string {
   return `${hours}h${String(minutes % 60).padStart(2, '0')}m`
 }
 
-/** Three runs covering every status, in the contract's exact shape. */
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const pad2 = (value: number) => String(value).padStart(2, '0')
+
+/**
+ * A duty slot in local time (#59): `08:00` today, `Sat 08:00` within the
+ * coming week, else `2026-12-24 08:00`. An em dash when there is none.
+ */
+export function formatSlot(at: number | null, now = Date.now()): string {
+  if (at === null) return '—'
+  const when = new Date(at)
+  const time = `${pad2(when.getHours())}:${pad2(when.getMinutes())}`
+  const midnight = (ms: number) => new Date(ms).setHours(0, 0, 0, 0)
+  const days = Math.round((midnight(at) - midnight(now)) / 86_400_000)
+  if (days === 0) return time
+  if (days > 0 && days < 7) return `${WEEKDAYS[when.getDay()]} ${time}`
+  return `${when.getFullYear()}-${pad2(when.getMonth() + 1)}-${pad2(when.getDate())} ${time}`
+}
+
+/** Runs covering every status, plus scheduled duties, in the contract's exact shape. */
 export function fixtureAgents(now = Date.now()): AgentIdentity[] {
   const at = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString()
   const agent = (
@@ -516,6 +591,31 @@ export function fixtureAgents(now = Date.now()): AgentIdentity[] {
     owner_run_id,
     last_activity,
     updated_at: at(secondsAgo),
+  })
+  // The next local HH:MM after `now`, as the engine's scheduler computes it.
+  const nextSlot = (slot: string) => {
+    const [hours, minutes] = slot.split(':').map(Number)
+    const next = new Date(now)
+    next.setHours(hours, minutes, 0, 0)
+    if (next.getTime() <= now) next.setDate(next.getDate() + 1)
+    return next.toISOString()
+  }
+  const duty = (
+    id: string,
+    label: string,
+    slot: string,
+    owner_run_id: string | null,
+    last_activity: string,
+  ): AgentIdentity => ({
+    ...agent(`duty:${id}`, 'duty', label, 'idle', 3600, '', last_activity),
+    owner_run_id,
+    duty: {
+      duty_id: id,
+      schedule: { kind: 'daily', at: slot },
+      missed_run: 'skip',
+      next_run_at: nextSlot(slot),
+      last_run_at: owner_run_id ? at(20 * 3600) : null,
+    },
   })
 
   return [
@@ -541,5 +641,8 @@ export function fixtureAgents(now = Date.now()): AgentIdentity[] {
     agent('supervisor:run-tidy', 'supervisor', 'supervisor', 'done', 310, 'run-tidy', 'tidied the downloads folder'),
     agent('task:req-tidy:direct', 'desktop', 'tidy the downloads folder', 'done', 280, 'run-tidy',
       'moved 12 stale files to the archive'),
+    // Scheduled duties (#59): standing rows, idle between runs.
+    duty('morning', 'morning-brief', '08:00', null, 'daily at 08:00'),
+    duty('nightly', 'nightly-sync', '07:00', 'run-nightly', 'last run done: synced 42 notes'),
   ]
 }

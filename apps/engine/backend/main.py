@@ -70,7 +70,9 @@ async def lifespan(app: FastAPI):
         )
         app.state.retrieval_registry = RetrievalToolRegistry(service)
         app.state.retrieval_tools = app.state.retrieval_registry.web
-        _runtime()  # now syncs adapter_context.web to the service built above
+        # Syncs adapter_context.web to the service built above, then starts
+        # the engine scheduler (#59): duties fire with or without a shell.
+        await _runtime().start()
         try:
             yield
         finally:

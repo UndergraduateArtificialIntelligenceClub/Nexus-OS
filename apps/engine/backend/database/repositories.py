@@ -55,11 +55,12 @@ class Repositories:
         self.workspaces = WorkspaceRepository(sm)
         self.tool_overrides = ToolOverrideRepository(sm)
         self.settings_overrides = SettingsRepository(sm)
+        self.scheduled_jobs = ScheduledJobRepository(sm)
         for repo in (self.sessions, self.requests, self.tasks, self.agent_runs,
                      self.proposals, self.approvals, self.executions,
                      self.memory_proposals, self.memories, self.artifacts,
                      self.audit, self.workspaces, self.tool_overrides,
-                     self.settings_overrides):
+                     self.settings_overrides, self.scheduled_jobs):
             repo._repos = self
 
     def audit_event(
@@ -438,6 +439,55 @@ class SettingsRepository(BaseRepository):
             """,
             {"key": key, "value": json.dumps(value), "ts": utc_now_iso()},
         )
+
+
+class ScheduledJobRepository(BaseRepository):
+    """Engine scheduler jobs (``scheduled_jobs``, issue #59).
+
+    Rows are plain dicts; ``scheduler/scheduler.py`` owns their meaning.
+    ``schedule`` and ``payload`` are JSON text.
+    """
+
+    _COLUMNS = ("label", "schedule", "missed_run", "payload", "next_run_at",
+                "last_run_at", "last_status", "last_note")
+
+    def create(self, row: dict[str, Any]) -> None:
+        self._exec(
+            """
+            INSERT INTO scheduled_jobs
+              (job_id, kind, label, schedule, missed_run, payload, next_run_at,
+               last_run_at, last_status, last_note, created_at, updated_at)
+            VALUES (:job_id, :kind, :label, :schedule, :missed_run, :payload, :next_run_at,
+                    :last_run_at, :last_status, :last_note, :created_at, :updated_at)
+            """,
+            row,
+        )
+
+    def get(self, job_id: str) -> Optional[dict[str, Any]]:
+        return self._fetch_one(
+            "SELECT * FROM scheduled_jobs WHERE job_id = :jid", {"jid": job_id}
+        )
+
+    def list(self, kind: Optional[str] = None) -> list[dict[str, Any]]:
+        if kind is None:
+            return self._fetch_all("SELECT * FROM scheduled_jobs ORDER BY created_at, rowid")
+        return self._fetch_all(
+            "SELECT * FROM scheduled_jobs WHERE kind = :kind ORDER BY created_at, rowid",
+            {"kind": kind},
+        )
+
+    def update(self, job_id: str, **fields: Any) -> None:
+        unknown = set(fields) - set(self._COLUMNS)
+        if unknown:
+            raise ValueError(f"not a scheduled_jobs column: {sorted(unknown)}")
+        assignments = ", ".join(f"{name} = :{name}" for name in fields)
+        self._exec(
+            f"UPDATE scheduled_jobs SET {assignments}, updated_at = :updated_at WHERE job_id = :jid",
+            {**fields, "updated_at": utc_now_iso(), "jid": job_id},
+        )
+
+    def delete(self, job_id: str) -> None:
+        self._exec("DELETE FROM scheduled_jobs WHERE job_id = :jid", {"jid": job_id})
 
 
 class MemoryProposalRepository(BaseRepository):

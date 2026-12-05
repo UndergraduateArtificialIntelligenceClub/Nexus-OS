@@ -6,6 +6,7 @@ import {
   fixtureAgents,
   fixtureRosterSource,
   formatElapsed,
+  formatSlot,
   liveRosterSource,
   mergeSnapshot,
   orderRows,
@@ -27,11 +28,24 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 describe('fixture roster', () => {
   it('uses the identity contract shape and covers every status', () => {
     const agents = fixtureAgents(Date.parse(T0))
+    const keys = ['agent_id', 'label', 'last_activity', 'owner_run_id', 'role', 'since', 'status', 'updated_at']
     for (const item of agents) {
-      expect(Object.keys(item).sort()).toEqual(
-        ['agent_id', 'label', 'last_activity', 'owner_run_id', 'role', 'since', 'status', 'updated_at'],
-      )
+      // Duty rows (#59) add their schedule; every other row is the bare identity.
+      expect(Object.keys(item).sort()).toEqual(item.role === 'duty' ? [...keys, 'duty'].sort() : keys)
     }
+    const duties = agents.filter((item) => item.role === 'duty')
+    expect(duties.map((item) => item.agent_id)).toEqual(['duty:morning', 'duty:nightly'])
+    for (const item of duties) {
+      expect(Object.keys(item.duty!).sort()).toEqual(
+        ['duty_id', 'last_run_at', 'missed_run', 'next_run_at', 'schedule'],
+      )
+      // The next run agrees with the daily slot, as the engine computes it.
+      const next = new Date(item.duty!.next_run_at!)
+      expect(`${String(next.getHours()).padStart(2, '0')}:${String(next.getMinutes()).padStart(2, '0')}`)
+        .toBe(item.duty!.schedule.at)
+      expect(next.getTime()).toBeGreaterThan(Date.parse(T0))
+    }
+    expect(duties[0].owner_run_id).toBeNull() // never ran yet
     expect(new Set(agents.map((item) => item.status))).toEqual(
       new Set(['idle', 'running', 'waiting', 'paused', 'done', 'error']),
     )
@@ -86,6 +100,19 @@ describe('fixture roster', () => {
     }
   })
 
+  it("runs a dummy duty now and stands it idle again; a duty's other verbs are refused (#59)", async () => {
+    const source = fixtureRosterSource(fixtureAgents(Date.parse(T0)))
+    const duty = () => source.snapshot().rows.find((r) => r.id === 'duty:morning')!
+
+    await expect(source.commands!.command('duty:morning', 'cancel')).rejects.toThrow(/run_now/)
+    const run = source.commands!.command('duty:morning', 'run_now')
+    await vi.waitFor(() => expect(duty().status).toBe('running'))
+    expect(duty().activity).toBe('started by run now')
+    await run
+    expect(duty().status).toBe('idle')
+    expect(duty().activity).toBe('last run done: finished the duty')
+  })
+
   it('is the default source under test', () => {
     expect(defaultRosterSource().kind).toBe('fixture')
   })
@@ -109,6 +136,15 @@ describe('verbs', () => {
     expect(verbsFor(row('desktop', 'running'))).toEqual(['cancel'])
     expect(verbsFor(row('recipe', 'done'))).toEqual([])
   })
+
+  it('gives a scheduled duty run now between runs and open while it waits (#59)', () => {
+    expect(verbsFor(row('duty', 'idle'))).toEqual(['run_now'])
+    expect(verbsFor(row('duty', 'error'))).toEqual(['run_now'])
+    expect(verbsFor(row('duty', 'waiting'))).toEqual(['open'])
+    // A run in flight belongs to its run; the duty waits for it (debounced).
+    expect(verbsFor(row('duty', 'running'))).toEqual([])
+    expect(verbsFor(row('duty', 'paused'))).toEqual([])
+  })
 })
 
 describe('rows', () => {
@@ -122,12 +158,46 @@ describe('rows', () => {
       runId: 'run-1',
       activity: 'planned',
       updatedAt: Date.parse(T1),
+      duty: null,
     })
+  })
+
+  it('parses a duty row: its schedule, next run and policy (#59)', () => {
+    const duty = toRow(agent('duty:d1', {
+      role: 'duty',
+      status: 'idle',
+      owner_run_id: null,
+      duty: {
+        duty_id: 'd1',
+        schedule: { kind: 'daily', at: '08:00' },
+        missed_run: 'run_on_boot',
+        next_run_at: T2,
+        last_run_at: null,
+      },
+    }))
+    expect(duty.runId).toBeNull()
+    expect(duty.duty).toEqual({
+      schedule: { kind: 'daily', at: '08:00' },
+      missedRun: 'run_on_boot',
+      nextRunAt: Date.parse(T2),
+      lastRunAt: null,
+    })
+  })
+
+  it('keeps a duty update that only moves its next run (#59)', () => {
+    const info = { duty_id: 'd1', schedule: { kind: 'daily' as const, at: '08:00' },
+      missed_run: 'skip' as const, next_run_at: T1, last_run_at: null }
+    const before = toRow(agent('duty:d1', { role: 'duty', status: 'idle', duty: info }))
+    const moved = toRow(agent('duty:d1', { role: 'duty', status: 'idle', duty: { ...info, next_run_at: T2 } }))
+    const rows = upsertRow([before], moved)
+    expect(rows[0]).toBe(moved)
+    expect(upsertRow(rows, toRow(agent('duty:d1', { role: 'duty', status: 'idle', duty: { ...info, next_run_at: T2 } }))))
+      .toBe(rows)
   })
 
   it('counts and summarizes only what needs attention', () => {
     const rows = fixtureAgents().map(toRow)
-    expect(rosterCounts(rows)).toEqual({ idle: 2, running: 2, waiting: 4, paused: 1, done: 3, error: 2 })
+    expect(rosterCounts(rows)).toEqual({ idle: 4, running: 2, waiting: 4, paused: 1, done: 3, error: 2 })
     expect(rosterSummary(rows)).toBe('2 running · 4 waiting · 1 paused · 2 error')
     expect(rosterSummary([toRow(agent('a', { status: 'done' }))])).toBe('all quiet')
   })
@@ -183,6 +253,30 @@ describe('rows', () => {
       'task:1a',
       'task:1b',
     ])
+  })
+
+  it('lists scheduled duties after the runs, never inside the run they last started (#59)', () => {
+    const rows = [
+      agent('duty:early', { role: 'duty', owner_run_id: 'run-1' }),
+      agent('supervisor:run-1'),
+      agent('duty:late', { role: 'duty', owner_run_id: null }),
+      agent('supervisor:run-2', { owner_run_id: 'run-2' }),
+    ].map(toRow)
+    expect(orderRows(rows).map((row) => row.id)).toEqual([
+      'supervisor:run-2',
+      'supervisor:run-1',
+      'duty:early',
+      'duty:late',
+    ])
+  })
+
+  it('formats a duty slot in local time (#59)', () => {
+    const now = new Date(2026, 11, 4, 6, 0).getTime() // a Friday, local time
+    expect(formatSlot(null, now)).toBe('—')
+    expect(formatSlot(new Date(2026, 11, 4, 8, 0).getTime(), now)).toBe('08:00')
+    expect(formatSlot(new Date(2026, 11, 5, 7, 5).getTime(), now)).toBe('Sat 07:05')
+    expect(formatSlot(new Date(2026, 11, 24, 8, 0).getTime(), now)).toBe('2026-12-24 08:00')
+    expect(formatSlot(new Date(2026, 11, 3, 8, 0).getTime(), now)).toBe('2026-12-03 08:00')
   })
 })
 
