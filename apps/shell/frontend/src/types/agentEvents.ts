@@ -156,6 +156,48 @@ export type ArticleBlock =
   | { kind: 'paragraph'; text: string }
   | { kind: 'list'; items: string[] }
 
+export type WeatherWidgetPayload = {
+  kind: 'weather'
+  location: string
+  temperature: string
+  feels_like?: string
+  condition: string
+  humidity: string
+  wind?: string
+  units?: string
+  source?: string
+}
+
+export type BriefingWidgetPayload = {
+  kind: 'briefing'
+  generated_at: string
+  location: string
+  weather: {
+    available: boolean
+    location?: string
+    temperature?: string
+    feels_like?: string
+    condition?: string
+    humidity?: string
+    wind?: string
+    error?: string
+  }
+  calendar: {
+    available: boolean
+    events: Array<{ title: string; detail?: string }>
+    note?: string
+  }
+  mail: {
+    available: boolean
+    unread_count: number
+    messages: Array<{ subject: string; sender?: string }>
+    note?: string
+  }
+  summary: string
+  spoken_narrative: string
+  sources: string[]
+}
+
 export type WidgetPayload =
   | { kind: 'image'; src: string; alt: string; source?: string }
   | { kind: 'video'; src: string; embedUrl?: string; title?: string; poster?: string; source?: string }
@@ -167,6 +209,8 @@ export type WidgetPayload =
       query: string
       results: Array<{ title: string; url: string; snippet: string; source: string }>
     }
+  | WeatherWidgetPayload
+  | BriefingWidgetPayload
 
 /** Legacy loose form kept until the engine emits typed payloads only. */
 export type Widget = Record<string, unknown>

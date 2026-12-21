@@ -16,7 +16,7 @@ SESSION = "66666666-6666-6666-6666-666666666666"
 # web_search_ddg is in discovery.search, not network.web, so the policy treats
 # it as read-only (no network approval) and the Tools manager shows it as read.
 READ = {"system_diagnostics", "file_search", "memory_lookup", "document_read",
-        "weather_report", "web_search_ddg"}
+        "weather_report", "web_search_ddg", "daily_briefing"}
 MUTATE = {"close_application", "fullscreen_application", "tidy_desktop", "memory_save", "document_create", "open_application",
           "reminder_create", "calendar_schedule", "media_control", "file_control"}
 NETWORK = {"search_web", "fetch_page"}

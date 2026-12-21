@@ -12,11 +12,13 @@ All adapters return a JSON-serializable dict matching the registry's
 from __future__ import annotations
 
 import json
+import os
 import platform
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+from urllib.parse import quote
 from uuid import uuid4
 
 from agent.tools.registry import file_matches
@@ -245,16 +247,171 @@ def resolve_app_alias(name: str) -> str:
     return APP_ALIASES.get(cleaned, cleaned)
 
 
-async def weather_report(args: dict[str, Any], ctx: AdapterContext) -> dict[str, Any]:
-    location = args.get("location", "auto")
-    units = args.get("units", "m")
-    temp_unit = "°C" if units == "m" else "°F"
+_WEATHER_FIXTURE: dict[str, Any] = {
+    "current_condition": [
+        {
+            "temp_C": "18",
+            "temp_F": "64",
+            "FeelsLikeC": "17",
+            "FeelsLikeF": "63",
+            "humidity": "58",
+            "windspeedKmph": "14",
+            "windspeedMiles": "9",
+            "weatherDesc": [{"value": "Partly Cloudy"}],
+        }
+    ],
+    "nearest_area": [
+        {
+            "areaName": [{"value": "Local Station"}],
+            "country": [{"value": ""}],
+        }
+    ],
+}
+
+
+def _parse_wttr_payload(payload: dict[str, Any], requested_location: str, units: str) -> dict[str, Any]:
+    conditions = payload.get("current_condition") or []
+    if not conditions or not isinstance(conditions[0], dict):
+        raise ValueError("wttr.in response missing current_condition")
+    current = conditions[0]
+
+    area_name = requested_location
+    areas = payload.get("nearest_area") or []
+    if areas and isinstance(areas[0], dict):
+        names = areas[0].get("areaName") or []
+        if names and isinstance(names[0], dict) and names[0].get("value"):
+            area_name = str(names[0]["value"])
+            if requested_location != "auto" and area_name.lower() != requested_location.lower():
+                area_name = requested_location
+
+    desc_list = current.get("weatherDesc") or []
+    condition_text = (
+        str(desc_list[0].get("value", "Clear"))
+        if desc_list and isinstance(desc_list[0], dict)
+        else "Clear"
+    )
+    is_imperial = units == "u"
+    temp_val = current.get("temp_F" if is_imperial else "temp_C", "?")
+    feels_val = current.get("FeelsLikeF" if is_imperial else "FeelsLikeC", temp_val)
+    wind_val = current.get("windspeedMiles" if is_imperial else "windspeedKmph", "0")
+    temp_unit = "°F" if is_imperial else "°C"
+    wind_unit = "mph" if is_imperial else "km/h"
+
     return {
-        "location": location if location != "auto" else "Local Station",
-        "temperature": f"21{temp_unit}",
-        "condition": "Partly Cloudy",
-        "humidity": "55%",
+        "location": area_name if area_name != "auto" else "Local Station",
+        "temperature": f"{temp_val}{temp_unit}",
+        "feels_like": f"{feels_val}{temp_unit}",
+        "condition": condition_text,
+        "humidity": f"{current.get('humidity', '?')}%",
+        "wind": f"{wind_val} {wind_unit}",
         "units": units,
+        "source": "wttr.in",
+    }
+
+
+async def weather_report(args: dict[str, Any], ctx: AdapterContext) -> dict[str, Any]:
+    location = str(args.get("location", "auto")).strip() or "auto"
+    units = str(args.get("units", "m"))
+    mode = os.getenv("NEXUS_WEATHER_MODE", "live").lower()
+
+    if mode == "fixtures":
+        return _parse_wttr_payload(_WEATHER_FIXTURE, location, units)
+
+    import httpx
+
+    encoded = "" if location.lower() == "auto" else quote(location, safe="")
+    url = f"https://wttr.in/{encoded}?format=j1"
+    try:
+        async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
+            response = await client.get(url, headers={"User-Agent": "NexusOS-Weather/1.0"})
+            response.raise_for_status()
+            payload = response.json()
+    except Exception as exc:
+        raise RuntimeError(f"wttr.in lookup failed for '{location}': {exc}") from exc
+
+    return _parse_wttr_payload(payload, location, units)
+
+
+async def daily_briefing(args: dict[str, Any], ctx: AdapterContext) -> dict[str, Any]:
+    from schemas.contracts import utc_now_iso
+
+    location = str(args.get("location", "auto")).strip() or "auto"
+    units = str(args.get("units", "m"))
+    include_weather = bool(args.get("include_weather", True))
+    include_calendar = bool(args.get("include_calendar", True))
+    include_mail = bool(args.get("include_mail", True))
+
+    sources: list[str] = []
+    narrative_parts: list[str] = ["Good morning."]
+
+    weather_section: dict[str, Any]
+    if include_weather:
+        try:
+            weather_data = await weather_report({"location": location, "units": units}, ctx)
+            weather_section = {"available": True, **weather_data}
+            sources.append("wttr.in")
+            narrative_parts.append(
+                f"In {weather_data['location']}, it is {weather_data['temperature']} and {weather_data['condition'].lower()}."
+            )
+        except Exception as exc:
+            weather_section = {"available": False, "error": str(exc)}
+            narrative_parts.append("Weather is currently unavailable.")
+    else:
+        weather_section = {"available": False, "note": "Excluded by request"}
+
+    calendar_events: list[dict[str, Any]] = []
+    if include_calendar and ctx is not None and getattr(ctx, "repos", None) is not None:
+        try:
+            rows = ctx.repos.memories.lookup(query="calendar", tiers=None, limit=5)
+            for row in rows:
+                calendar_events.append({"title": row["title"], "detail": row["content"]})
+        except Exception:
+            calendar_events = []
+
+    if not include_calendar:
+        calendar_section: dict[str, Any] = {"available": False, "events": [], "note": "Excluded by request"}
+    elif calendar_events:
+        calendar_section = {"available": True, "events": calendar_events}
+        sources.append("calendar")
+        narrative_parts.append(f"You have {len(calendar_events)} calendar item(s) on your schedule.")
+    else:
+        calendar_section = {"available": False, "events": [], "note": "No calendar events scheduled"}
+
+    if not include_mail:
+        mail_section: dict[str, Any] = {"available": False, "unread_count": 0, "messages": [], "note": "Excluded by request"}
+    else:
+        mail_section = {
+            "available": False,
+            "unread_count": 0,
+            "messages": [],
+            "note": "Mail provider not configured (M3 #71)",
+        }
+
+    summary_lines: list[str] = []
+    if weather_section.get("available"):
+        summary_lines.append(
+            f"Weather ({weather_section['location']}): {weather_section['temperature']}, {weather_section['condition']}"
+        )
+    else:
+        summary_lines.append("Weather: unavailable")
+    summary_lines.append(
+        f"Calendar: {len(calendar_events)} event(s)" if calendar_events else "Calendar: no upcoming events"
+    )
+    summary_lines.append(
+        f"Mail: {mail_section['unread_count']} unread"
+        if mail_section.get("available")
+        else "Mail: not connected"
+    )
+
+    return {
+        "generated_at": utc_now_iso(),
+        "location": weather_section.get("location", location),
+        "weather": weather_section,
+        "calendar": calendar_section,
+        "mail": mail_section,
+        "summary": " | ".join(summary_lines),
+        "spoken_narrative": " ".join(narrative_parts),
+        "sources": sources,
     }
 
 
@@ -380,8 +537,9 @@ ADAPTERS: dict[str, AdapterFn] = {
     "python.memory_save": memory_save,
     "python.document_read": document_read,
     "python.document_create": document_create,
-    # Wave-1 Automations (Issue #38 Brahma Migration)
+    # Wave-1 Automations (Issue #38 Brahma Migration) + Issue #63
     "python.weather_report": weather_report,
+    "python.daily_briefing": daily_briefing,
     "python.reminder_create": reminder_create,
     "python.calendar_schedule": calendar_schedule,
     "python.media_control": media_control,
