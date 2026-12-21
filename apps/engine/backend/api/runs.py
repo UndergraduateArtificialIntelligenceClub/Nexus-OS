@@ -659,6 +659,8 @@ class RunManager:
         search_pages = []
         fetched_pages = []
         created_docs = []
+        weather_reports = []
+        briefings = []
         for request_id in dict.fromkeys(record.request_ids):
             if not result.receipt_refs:
                 break
@@ -676,6 +678,24 @@ class RunManager:
                     fetched_pages.append(output["article"])
                 elif adapter == "python.document_create" and output.get("title"):
                     created_docs.append(output)
+                elif adapter == "python.weather_report" and output.get("temperature"):
+                    weather_reports.append(output)
+                elif adapter == "python.daily_briefing" and "summary" in output:
+                    briefings.append(output)
+
+        speech_text = result.response_text
+        if briefings:
+            brief = briefings[-1]
+            widgets.append({"kind": "briefing", **brief})
+            if brief.get("spoken_narrative"):
+                speech_text = brief["spoken_narrative"]
+        elif weather_reports:
+            w = weather_reports[-1]
+            widgets.append({"kind": "weather", **w})
+            speech_text = (
+                f"In {w.get('location', 'your area')}, it is currently "
+                f"{w.get('temperature', '')} and {str(w.get('condition', '')).lower()}."
+            ).strip()
 
         if created_docs:
             doc = created_docs[-1]
@@ -708,15 +728,15 @@ class RunManager:
                 if inferred is not None:
                     widgets.append(inferred)
 
-        record.response = {"speech": result.response_text, "widgets": widgets}
+        record.response = {"speech": speech_text, "widgets": widgets}
         self._touch(record, status="completed")
         self._publish(record, EventType.run_response, dict(record.response))
         # Diagram step 22: speaking -> idle (the shell times it to playback).
-        if result.response_text:
+        if speech_text:
             self._set_state(record, AgentState.speaking)
         self._set_state(record, AgentState.idle)
         self._roster.run_finished(record.run_id, AgentStatus.done,
-                                  result.response_text or "completed")
+                                  speech_text or "completed")
         self._publish(record, EventType.run_completed, {"status": RunOutcome.ok.value})
 
     def _fail(self, record: RunRecord, code: str, message: str) -> None:

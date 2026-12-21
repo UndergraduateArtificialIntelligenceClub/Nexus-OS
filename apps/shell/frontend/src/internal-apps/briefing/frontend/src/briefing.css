@@ -1,0 +1,71 @@
+.w-briefing {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  height: 100%;
+  padding: 0.75rem;
+  font-family: var(--font-mono, monospace);
+  color: var(--ink, #e6e6e6);
+  overflow-y: auto;
+}
+
+.w-briefing-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  border-bottom: 1px dashed var(--rule, rgba(255, 255, 255, 0.16));
+  padding-bottom: 0.4rem;
+}
+
+.w-briefing-title {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.8;
+}
+
+.w-briefing-temp {
+  font-size: 1.75rem;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.w-briefing-cond {
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+.w-briefing-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  font-size: 0.72rem;
+  opacity: 0.75;
+}
+
+.w-briefing-section {
+  border: 1px solid var(--rule, rgba(255, 255, 255, 0.14));
+  padding: 0.5rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.w-briefing-section-title {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  opacity: 0.65;
+}
+
+.w-briefing-item {
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.w-briefing-empty {
+  font-size: 0.78rem;
+  opacity: 0.72;
+  line-height: 1.45;
+}

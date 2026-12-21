@@ -92,6 +92,14 @@ class WeatherReportInput(_Input):
     units: str = Field(default="m", pattern="^(m|u)$")
 
 
+class DailyBriefingInput(_Input):
+    location: str = Field(default="auto", min_length=1)
+    units: str = Field(default="m", pattern="^(m|u)$")
+    include_weather: bool = True
+    include_calendar: bool = True
+    include_mail: bool = True
+
+
 class ReminderCreateInput(_Input):
     title: str = Field(min_length=1)
     due_at_iso: str = Field(min_length=1)
@@ -293,13 +301,27 @@ _ENTRIES: tuple[ToolEntry, ...] = (
         capability_group="desktop.info",
         description="Fetch current weather report for a location using wttr.in.",
         input_model=WeatherReportInput,
-        output_keys=("location", "temperature", "condition", "humidity", "units"),
+        output_keys=("location", "temperature", "feels_like", "condition", "humidity", "wind", "units", "source"),
         risk=RiskClass.read_only,
         side_effect=False,
         allowed_targets=("local_engine",),
         timeout_ms=5_000,
         idempotency=IdempotencyPolicy.not_required,
         adapter_id="python.weather_report",
+    ),
+    ToolEntry(
+        tool_id="daily_briefing",
+        version="1",
+        capability_group="desktop.info",
+        description="Build a daily briefing combining weather, calendar events, and unread mail.",
+        input_model=DailyBriefingInput,
+        output_keys=("generated_at", "location", "weather", "calendar", "mail", "summary", "spoken_narrative", "sources"),
+        risk=RiskClass.read_only,
+        side_effect=False,
+        allowed_targets=("local_engine",),
+        timeout_ms=10_000,
+        idempotency=IdempotencyPolicy.not_required,
+        adapter_id="python.daily_briefing",
     ),
     ToolEntry(
         tool_id="reminder_create",
