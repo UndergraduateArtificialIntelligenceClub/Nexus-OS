@@ -1,0 +1,39 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { renderWithProviders } from '@/ui/testing/fixtures'
+import { MusicApp, SpotifySettings } from './App'
+
+afterEach(() => vi.unstubAllGlobals())
+
+it('explains setup without exposing playback controls', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ connected: false }))
+  renderWithProviders(<MusicApp />)
+  expect(await screen.findByText(/Connect Spotify in Settings/)).toBeVisible()
+  expect(screen.queryByRole('button')).toBeNull()
+})
+
+it('routes track changes and search through the agent', async () => {
+  const user = userEvent.setup()
+  const agent = vi.fn((text: string) => ({ text }))
+  vi.stubGlobal('fetch', async () => Response.json({
+    connected: true, playing: true, title: 'Moonrise', artist: 'The Sea', volume: 44,
+  }))
+  renderWithProviders(<MusicApp />, { agent })
+  expect(await screen.findByText('Moonrise')).toBeVisible()
+  await user.click(screen.getByRole('button', { name: 'Pause' }))
+  await user.click(screen.getByRole('button', { name: 'Next track' }))
+  await user.type(screen.getByLabelText('Spotify search'), 'Northern Lights{Enter}')
+  expect(agent.mock.calls.map(([text]) => text)).toEqual([
+    'pause spotify', 'next spotify', 'play Northern Lights on spotify',
+  ])
+})
+
+it('requires a valid client ID before connecting', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ connected: false }))
+  renderWithProviders(<SpotifySettings />)
+  const button = screen.getByRole('button', { name: 'Connect Spotify' })
+  expect(button).toBeDisabled()
+  await userEvent.type(screen.getByLabelText('Spotify client ID'), 'a'.repeat(32))
+  expect(button).toBeEnabled()
+})

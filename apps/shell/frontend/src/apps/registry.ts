@@ -9,6 +9,7 @@ import { ClockApp } from '@/internal-apps/clock/frontend/src/App'
 import { FilesApp } from '@/internal-apps/files/frontend/src/App'
 import { GalleryApp } from '@/internal-apps/gallery/frontend/src/App'
 import { NotesApp } from '@/internal-apps/notes/frontend/src/App'
+import { MusicApp } from '@/internal-apps/music/App'
 import { SettingsApp } from '@/internal-apps/settings/frontend/src/App'
 import { SystemMonitorApp } from '@/internal-apps/system-monitor/frontend/src/App'
 import { TerminalApp } from '@/internal-apps/terminal/frontend/src/App'
@@ -40,6 +41,16 @@ export const APPS = {
     fullscreen: true,
     phase: 'mvp',
     component: ClockApp,
+  },
+  music: {
+    label: 'music',
+    glyph: '[♪]',
+    sizes: ['2x2', '4x2'],
+    defaultSize: '2x2',
+    aliases: ['music', 'spotify', 'now playing'],
+    fullscreen: true,
+    phase: 'mvp',
+    component: MusicApp,
   },
   notes: {
     label: 'notes',

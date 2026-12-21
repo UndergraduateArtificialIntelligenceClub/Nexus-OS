@@ -1,0 +1,135 @@
+import { useEffect, useState } from 'react'
+import { isTauri } from '@tauri-apps/api/core'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { useAgent } from '@/shell/agent/agentStore'
+import { engineBaseUrl } from '@/shell/engineConfig'
+import './music.css'
+
+interface Player {
+  connected: boolean
+  playing?: boolean
+  title?: string
+  artist?: string
+  volume?: number
+  url?: string
+  error?: string
+}
+
+const endpoint = (path: string) => engineBaseUrl() + '/api/v1/spotify/' + path
+
+function usePlayer(path: 'status' | 'player') {
+  const [player, setPlayer] = useState<Player>()
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number
+    async function refresh() {
+      try {
+        const res = await fetch(endpoint(path), { signal: controller.signal, cache: 'no-store' })
+        if (!res.ok) throw new Error()
+        const data = await res.json()
+        if (typeof data.connected !== 'boolean') throw new Error()
+        setPlayer(data)
+      } catch {
+        if (!controller.signal.aborted) setPlayer({ connected: false, error: 'Engine unavailable' })
+      }
+      if (!controller.signal.aborted) timer = window.setTimeout(refresh, 6000)
+    }
+    void refresh()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [path])
+  return player
+}
+
+async function browse(url: string) {
+  if (isTauri()) await openUrl(url)
+  else window.open(url, '_blank', 'noopener,noreferrer')
+}
+
+export function SpotifySettings() {
+  const player = usePlayer('status')
+  const [clientId, setClientId] = useState('')
+  const [message, setMessage] = useState('')
+  async function connect(disconnect: boolean) {
+    try {
+      const response = await fetch(endpoint(disconnect ? 'disconnect' : 'connect'), {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: clientId.trim() }),
+      })
+      if (!response.ok) throw new Error()
+      if (disconnect) {
+        setMessage('Disconnected')
+        return
+      }
+      const { url } = await response.json()
+      if (!url.startsWith('https://accounts.spotify.com/authorize?')) throw new Error()
+      await browse(url)
+      setMessage('Finish signing in through your browser.')
+    } catch {
+      setMessage('Check your client ID and local engine, then try again.')
+    }
+  }
+  return (
+    <div className="music-settings">
+      {player?.connected ? (
+        <><span>Connected for this engine session</span>
+          <button onClick={() => void connect(true)}>Disconnect</button></>
+      ) : (
+        <>
+          <span>Register this redirect in your Spotify app</span>
+          <code>http://127.0.0.1:8000/api/v1/spotify/callback</code>
+          <input aria-label="Spotify client ID" placeholder="Spotify client ID" value={clientId}
+            onChange={event => setClientId(event.target.value)} />
+          <button disabled={!/^[a-zA-Z0-9]{32}$/.test(clientId.trim())}
+            onClick={() => void connect(false)}>Connect Spotify</button>
+          <span role="status">{message || player?.error || 'Playback requires Premium.'}</span>
+        </>
+      )}
+    </div>
+  )
+}
+
+export function MusicApp() {
+  const player = usePlayer('player')
+  const { store } = useAgent()
+  const [query, setQuery] = useState('')
+  const send = (text: string) => void store.ask(text)
+  const control = (action: string) => send(action + ' spotify')
+  return (
+    <section className="music-card" aria-label="Spotify player">
+      <small>SPOTIFY · {player?.playing ? 'NOW PLAYING' : player?.title ? 'PAUSED' : 'MUSIC'}</small>
+      {!player || player.error || !player.connected ? (
+        <p role="status">{!player ? 'Checking playback…' : player.error || 'Connect Spotify in Settings to start listening.'}</p>
+      ) : (
+        <>
+          <div className="music-info">
+            <strong>{player.title || 'Start playback on a Spotify device'}</strong>
+            <span>{player.artist}</span>
+            {player.url?.startsWith('https://open.spotify.com/') &&
+              <button onClick={() => void browse(player.url!)}>Open in Spotify ↗</button>}
+          </div>
+          <div className="music-buttons">
+            <button aria-label="Volume down" onClick={() => control('volume down')}>−</button>
+            <button aria-label="Previous track" onClick={() => control('previous')}>⏮</button>
+            <button className="music-play" onClick={() => control(player.playing ? 'pause' : 'play')}>
+              {player.playing ? 'Pause' : 'Play'}
+            </button>
+            <button aria-label="Next track" onClick={() => control('next')}>⏭</button>
+            <button aria-label="Volume up" onClick={() => control('volume up')}>+</button>
+          </div>
+          {player.volume != null && <span>Volume {player.volume}%</span>}
+          <form onSubmit={event => {
+            event.preventDefault()
+            if (query.trim()) send('play ' + query.trim() + ' on spotify')
+          }}>
+            <input placeholder="Song or artist" aria-label="Spotify search" maxLength={200}
+              value={query} onChange={event => setQuery(event.target.value)} />
+            <button disabled={!query.trim()}>Search &amp; play</button>
+          </form>
+        </>
+      )}
+    </section>
+  )
+}

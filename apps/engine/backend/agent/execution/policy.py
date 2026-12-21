@@ -363,6 +363,12 @@ class Policy:
         targets = ", ".join(proposal.target_refs) or "no targets"
         if proposal.tool_id == "search_web":
             targets += f" for query {proposal.args['query']!r}"
+        if proposal.tool_id == "media_control":
+            targets += " — " + proposal.args["action"].replace("_", " ")
+            if proposal.args.get("query"):
+                targets += f" {proposal.args['query']!r}"
+            if proposal.args.get("value") is not None:
+                targets += f" {proposal.args['value']}%"
         approval = ApprovalRequest(
             approval_id=str(secrets.token_hex(16)),
             proposal_id=proposal.proposal_id,

@@ -54,6 +54,7 @@ import {
   MOD_LABEL,
   type KeybindingAction,
 } from '@/keybindings'
+import { SpotifySettings } from '@/internal-apps/music/App'
 import './settings.css'
 
 // Settings: the switches the user can actually turn, and honest readouts for
@@ -288,6 +289,9 @@ export function SettingsApp({ size, mode }: AppProps) {
             label="speak replies"
           />
         </SettingsRow>
+      </SettingsSection>
+      <SettingsSection title="Spotify">
+        <SpotifySettings />
       </SettingsSection>
       <EngineSection engine={engine} />
       <RetrievalSection engine={engine} />

@@ -30,7 +30,8 @@ class DesktopAgent:
         """Turn a resolved deterministic recipe into a C4 proposal."""
         if recipe is None:
             return None
-        mutates = recipe.tool_id in {"open_application", "close_application", "fullscreen_application", "tidy_desktop"}
+        mutates = recipe.tool_id in {"open_application", "close_application", "fullscreen_application",
+                                     "tidy_desktop", "media_control"}
         risk = "reversible_write" if mutates else "read_only"
         return ToolProposal(
             proposal_id=f"proposal:{packet.task_id}",

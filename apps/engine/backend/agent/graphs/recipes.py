@@ -34,6 +34,22 @@ _DIAGNOSTIC = re.compile(r"\b(system diagnostics|system status|run diagnostics|d
 def match_recipe(user_input: str, settings: Any) -> Optional[RecipeMatch]:
     """Resolve a direct recipe from raw user input, or return None / a
     clarify question when the target is ambiguous."""
+    command = re.sub(r"^please\s+", "", user_input.strip(), flags=re.I).rstrip(".!")
+    playback = re.fullmatch(
+        r"(play|resume|pause|toggle|stop|next|previous|skip|mute|unmute|volume up|volume down)"
+        r"(?: track| song| music)? (?:on )?spotify", command, re.I)
+    volume = re.fullmatch(r"(?:set )?spotify volume(?: to)? (\d{1,3})(?:%| percent)?", command, re.I)
+    search = re.fullmatch(r"play (.{1,200}) on spotify", command, re.I)
+    if playback or search or volume:
+        if playback and not search:
+            verb = playback[1].lower().replace(" ", "_")
+            args = {"action": {"resume": "play", "skip": "next"}.get(verb, verb)}
+        elif volume:
+            args = {"action": "volume", "value": int(volume[1])}
+        else:
+            args = {"action": "search_play", "query": search[1].strip()}
+        return RecipeMatch("media_control", "media_control", command, args, ["engine:spotify"])
+
     diagnostics = _DIAGNOSTIC.search(user_input)
     if diagnostics:
         return RecipeMatch(

@@ -138,10 +138,16 @@ def test_calendar_schedule_inverted_interval_fails(mock_ctx: AdapterContext):
 
 
 # 4. Media Control (RiskClass.reversible_write)
-def test_media_control_happy_path(mock_ctx: AdapterContext):
+def test_media_control_happy_path(mock_ctx: AdapterContext, monkeypatch):
+    from unittest.mock import AsyncMock
+    from agent.tools.spotify import spotify
+
+    control = AsyncMock()
+    monkeypatch.setattr(spotify, "control", control)
     adapter = ADAPTERS["python.media_control"]
     for action in ("play", "pause", "toggle", "next", "volume_up"):
         res = run(adapter({"action": action}, mock_ctx))
+        control.assert_awaited_with(action=action)
         assert res["action"] == action
         assert res["status"] == "executed"
 
