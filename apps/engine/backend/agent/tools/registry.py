@@ -108,7 +108,10 @@ class CalendarScheduleInput(_Input):
 
 
 class MediaControlInput(_Input):
-    action: str = Field(pattern="^(play|pause|toggle|next|previous|stop|volume|volume_up|volume_down|mute|unmute|search_play)$")
+    action: str = Field(pattern=(
+        "^(play|pause|toggle|next|previous|stop|volume|volume_up|volume_down|mute|unmute|search_play|"
+        "desktop_(toggle|next|previous|volume_up|volume_down|open|search))$"
+    ))
     value: Optional[int] = Field(default=None, ge=0, le=100)
     query: Optional[str] = Field(default=None, min_length=1, max_length=200)
 
@@ -116,7 +119,7 @@ class MediaControlInput(_Input):
     def validate_action(self):
         if self.action == "volume" and self.value is None:
             raise ValueError("Volume requires a percentage")
-        if self.action == "search_play" and not (self.query or "").strip():
+        if self.action in ("search_play", "desktop_search") and not (self.query or "").strip():
             raise ValueError("Search requires a track")
         return self
 

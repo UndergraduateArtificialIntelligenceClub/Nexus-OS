@@ -112,6 +112,44 @@ async def test_backoff_and_expired_session(monkeypatch):
     assert not client.access
 
 
+@pytest.mark.parametrize("command,action", [
+    ("desktop media toggle", "desktop_toggle"), ("desktop media next", "desktop_next"),
+    ("desktop media previous", "desktop_previous"), ("desktop media volume up", "desktop_volume_up"),
+    ("desktop media volume down", "desktop_volume_down"), ("open spotify", "desktop_open"),
+    ("spotify search Blue Sky", "desktop_search"),
+])
+async def test_desktop_requires_approval(engine, monkeypatch, command, action):
+    from unittest.mock import Mock
+    from agent.tools import desktop_media
+
+    control = Mock(return_value="sent")
+    monkeypatch.setattr(desktop_media, "desktop_control", control)
+    request = make_envelope(command)
+    pending = await engine.handle_request(request)
+    assert pending.status == "awaiting_approval"
+    control.assert_not_called()
+    result = await engine.resume_after_decision(
+        pending.pending_approval["approval_id"], "approved", request.session_id)
+    assert result.status == "completed"
+    control.assert_called_once_with(action, "Blue Sky" if action == "desktop_search" else None)
+
+
+def test_windows_controls(monkeypatch):
+    from unittest.mock import Mock
+    from agent.tools import desktop_media
+
+    keys = Mock()
+    launch = Mock(side_effect=[OSError(), None])
+    monkeypatch.setattr(desktop_media.sys, "platform", "win32")
+    monkeypatch.setattr(desktop_media.os, "startfile", launch, raising=False)
+    monkeypatch.setattr(desktop_media, "press_media_key", keys)
+    desktop_media.desktop_control("desktop_next")
+    keys.assert_called_once_with(0xB0)
+    desktop_media.desktop_control("desktop_search", "A/B & C")
+    assert [call.args[0] for call in launch.call_args_list] == [
+        "spotify:search:A%2FB%20%26%20C", "https://open.spotify.com/search/A%2FB%20%26%20C"]
+
+
 def test_settings_api(monkeypatch):
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
@@ -122,7 +160,7 @@ def test_settings_api(monkeypatch):
     app = FastAPI()
     app.include_router(routes.router)
     with TestClient(app) as api:
-        assert api.get("/spotify/player").json() == {"connected": False}
+        assert api.get("/spotify/player").json()["connected"] is False
         assert api.put("/spotify/connect", json={"client_id": "bad"}).status_code == 422
         auth = api.put("/spotify/connect", json={"client_id": "a" * 32}).json()
         assert auth["url"].startswith("https://accounts.spotify.com/authorize?")

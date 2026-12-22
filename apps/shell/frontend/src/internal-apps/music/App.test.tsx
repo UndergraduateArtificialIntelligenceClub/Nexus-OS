@@ -29,6 +29,20 @@ it('routes track changes and search through the agent', async () => {
   ])
 })
 
+it('uses desktop commands on Windows without a Spotify account', async () => {
+  const user = userEvent.setup()
+  const agent = vi.fn((text: string) => ({ text }))
+  vi.stubGlobal('fetch', async () => Response.json({ connected: false, desktop: true }))
+  renderWithProviders(<MusicApp />, { agent })
+  await user.click(await screen.findByText(/Open Spotify/))
+  await user.click(screen.getByText('Play / Pause'))
+  await user.click(screen.getByLabelText('Volume up'))
+  await user.type(screen.getByLabelText('Spotify search'), 'Blue Sky{Enter}')
+  expect(agent.mock.calls.map(([text]) => text)).toEqual([
+    'open spotify', 'desktop media toggle', 'desktop media volume up', 'spotify search Blue Sky',
+  ])
+})
+
 it('requires a valid client ID before connecting', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ connected: false }))
   renderWithProviders(<SpotifySettings />)

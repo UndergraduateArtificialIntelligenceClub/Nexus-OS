@@ -7,6 +7,7 @@ import './music.css'
 
 interface Player {
   connected: boolean
+  desktop?: boolean
   playing?: boolean
   title?: string
   artist?: string
@@ -84,7 +85,7 @@ export function SpotifySettings() {
             onChange={event => setClientId(event.target.value)} />
           <button disabled={!/^[a-zA-Z0-9]{32}$/.test(clientId.trim())}
             onClick={() => void connect(false)}>Connect Spotify</button>
-          <span role="status">{message || player?.error || 'Playback requires Premium.'}</span>
+          <span role="status">{message || player?.error || 'Premium only. On Windows, use Music without connecting for desktop controls.'}</span>
         </>
       )}
     </div>
@@ -96,25 +97,34 @@ export function MusicApp() {
   const { store } = useAgent()
   const [query, setQuery] = useState('')
   const send = (text: string) => void store.ask(text)
-  const control = (action: string) => send(action + ' spotify')
+  const desktop = player?.desktop && !player.connected
+  const control = (action: string) => send(desktop ? 'desktop media ' + action : action + ' spotify')
   return (
     <section className="music-card" aria-label="Spotify player">
       <small>SPOTIFY · {player?.playing ? 'NOW PLAYING' : player?.title ? 'PAUSED' : 'MUSIC'}</small>
-      {!player || player.error || !player.connected ? (
+      {!player || player.error || (!player.connected && !desktop) ? (
         <p role="status">{!player ? 'Checking playback…' : player.error || 'Connect Spotify in Settings to start listening.'}</p>
       ) : (
         <>
+          {desktop ? (
+            <div className="music-info">
+              <strong>Desktop controls</strong>
+              <span>Start a song in Spotify. Keys control the active media app and system volume.</span>
+              <button onClick={() => send('open spotify')}>Open Spotify ↗</button>
+            </div>
+          ) : (
           <div className="music-info">
             <strong>{player.title || 'Start playback on a Spotify device'}</strong>
             <span>{player.artist}</span>
             {player.url?.startsWith('https://open.spotify.com/') &&
               <button onClick={() => void browse(player.url!)}>Open in Spotify ↗</button>}
           </div>
+          )}
           <div className="music-buttons">
             <button aria-label="Volume down" onClick={() => control('volume down')}>−</button>
             <button aria-label="Previous track" onClick={() => control('previous')}>⏮</button>
-            <button className="music-play" onClick={() => control(player.playing ? 'pause' : 'play')}>
-              {player.playing ? 'Pause' : 'Play'}
+            <button className="music-play" onClick={() => control(desktop ? 'toggle' : player.playing ? 'pause' : 'play')}>
+              {desktop ? 'Play / Pause' : player.playing ? 'Pause' : 'Play'}
             </button>
             <button aria-label="Next track" onClick={() => control('next')}>⏭</button>
             <button aria-label="Volume up" onClick={() => control('volume up')}>+</button>
@@ -122,11 +132,11 @@ export function MusicApp() {
           {player.volume != null && <span>Volume {player.volume}%</span>}
           <form onSubmit={event => {
             event.preventDefault()
-            if (query.trim()) send('play ' + query.trim() + ' on spotify')
+            if (query.trim()) send(desktop ? 'spotify search ' + query.trim() : 'play ' + query.trim() + ' on spotify')
           }}>
             <input placeholder="Song or artist" aria-label="Spotify search" maxLength={200}
               value={query} onChange={event => setQuery(event.target.value)} />
-            <button disabled={!query.trim()}>Search &amp; play</button>
+            <button disabled={!query.trim()}>{desktop ? 'Search' : 'Search & play'}</button>
           </form>
         </>
       )}

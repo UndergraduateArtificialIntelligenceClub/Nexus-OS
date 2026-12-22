@@ -292,6 +292,11 @@ async def media_control(args: dict[str, Any], ctx: AdapterContext) -> dict[str, 
     import httpx
 
     try:
+        if args["action"].startswith("desktop_"):
+            from agent.tools.desktop_media import desktop_control
+
+            status = desktop_control(args["action"], args.get("query"))
+            return {"action": args["action"], "status": status}
         await spotify.control(**args)
     except httpx.TransportError as exc:
         raise UnknownOutcomeError("Check Spotify playback before retrying.") from exc

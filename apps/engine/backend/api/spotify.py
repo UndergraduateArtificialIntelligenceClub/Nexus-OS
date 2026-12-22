@@ -1,4 +1,6 @@
 """Local account setup and read-only playback state. Writes go through the gateway."""
+import sys
+
 import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import PlainTextResponse
@@ -42,7 +44,7 @@ async def status():
 @router.get("/player")
 async def player():
     if not spotify.access:
-        return {"connected": False}
+        return {"connected": False, "desktop": sys.platform == "win32"}
     try:
         return {"connected": True, **await spotify.current()}
     except SpotifyError as exc:

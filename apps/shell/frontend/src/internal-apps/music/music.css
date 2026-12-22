@@ -18,6 +18,11 @@
 .music-card small { letter-spacing: .15em; font-weight: 600; }
 .music-info, .music-card p { margin: auto; overflow-wrap: anywhere; }
 .music-info strong { display: block; font-size: 1.45em; line-height: 1.25; }
+.music-card { container-type: inline-size; }
+@container (max-width: 290px) {
+  .music-card .music-buttons button { padding-inline: 7px; }
+  .music-buttons { gap: 3px; }
+}
 .music-info span { display: block; opacity: .75; margin: 5px; }
 .music-buttons, .music-card form { display: flex; align-items: center; gap: 6px; max-width: 100%; }
 :is(.music-card, .music-settings) :is(button, input) {

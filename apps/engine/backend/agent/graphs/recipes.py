@@ -35,6 +35,20 @@ def match_recipe(user_input: str, settings: Any) -> Optional[RecipeMatch]:
     """Resolve a direct recipe from raw user input, or return None / a
     clarify question when the target is ambiguous."""
     command = re.sub(r"^please\s+", "", user_input.strip(), flags=re.I).rstrip(".!")
+    desktop = re.fullmatch(r"desktop media (toggle|next|previous|volume up|volume down)", command, re.I)
+    lookup = re.fullmatch(r"spotify search (.{1,200})", command, re.I)
+    if desktop or lookup or command.lower() == "open spotify":
+        if desktop:
+            args = {"action": "desktop_" + desktop[1].lower().replace(" ", "_")}
+            target = "system-volume" if "volume" in args["action"] else "active-media-app"
+        elif lookup:
+            args = {"action": "desktop_search", "query": lookup[1].strip()}
+            target = "spotify"
+        else:
+            args = {"action": "desktop_open"}
+            target = "spotify"
+        return RecipeMatch("media_control", "media_control", command, args, [f"engine:{target}"])
+
     playback = re.fullmatch(
         r"(play|resume|pause|toggle|stop|next|previous|skip|mute|unmute|volume up|volume down)"
         r"(?: track| song| music)? (?:on )?spotify", command, re.I)
