@@ -16,7 +16,7 @@ import fnmatch
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from search.models import (
     FetchPageToolRequest, FetchPageToolResponse, SearchWebToolRequest, SearchWebToolResponse,
@@ -108,8 +108,20 @@ class CalendarScheduleInput(_Input):
 
 
 class MediaControlInput(_Input):
-    action: str = Field(pattern="^(play|pause|toggle|next|previous|stop|volume_up|volume_down|mute|unmute)$")
+    action: str = Field(pattern=(
+        "^(play|pause|toggle|next|previous|stop|volume|volume_up|volume_down|mute|unmute|search_play|"
+        "desktop_(toggle|next|previous|volume_up|volume_down|open|search))$"
+    ))
     value: Optional[int] = Field(default=None, ge=0, le=100)
+    query: Optional[str] = Field(default=None, min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def validate_action(self):
+        if self.action == "volume" and self.value is None:
+            raise ValueError("Volume requires a percentage")
+        if self.action in ("search_play", "desktop_search") and not (self.query or "").strip():
+            raise ValueError("Search requires a track")
+        return self
 
 
 class WebSearchDdgInput(_Input):
@@ -333,13 +345,13 @@ _ENTRIES: tuple[ToolEntry, ...] = (
         tool_id="media_control",
         version="1",
         capability_group="desktop.media",
-        description="Control desktop media playback (play, pause, next, prev) and system volume.",
+        description="Control Spotify playback, search_play by query, or set device volume (value 0-100).",
         input_model=MediaControlInput,
         output_keys=("action", "status"),
         risk=RiskClass.reversible_write,
         side_effect=True,
         allowed_targets=("local_engine",),
-        timeout_ms=5_000,
+        timeout_ms=18_000,
         idempotency=IdempotencyPolicy.not_required,
         adapter_id="python.media_control",
     ),

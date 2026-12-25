@@ -288,11 +288,19 @@ async def calendar_schedule(args: dict[str, Any], ctx: AdapterContext) -> dict[s
 
 
 async def media_control(args: dict[str, Any], ctx: AdapterContext) -> dict[str, Any]:
-    action = args["action"]
-    return {
-        "action": action,
-        "status": "executed",
-    }
+    from agent.tools.spotify import spotify
+    import httpx
+
+    try:
+        if args["action"].startswith("desktop_"):
+            from agent.tools.desktop_media import desktop_control
+
+            status = desktop_control(args["action"], args.get("query"))
+            return {"action": args["action"], "status": status}
+        await spotify.control(**args)
+    except httpx.TransportError as exc:
+        raise UnknownOutcomeError("Check Spotify playback before retrying.") from exc
+    return {"action": args["action"], "status": "executed"}
 
 
 async def web_search_ddg(args: dict[str, Any], ctx: AdapterContext) -> dict[str, Any]:

@@ -34,6 +34,38 @@ _DIAGNOSTIC = re.compile(r"\b(system diagnostics|system status|run diagnostics|d
 def match_recipe(user_input: str, settings: Any) -> Optional[RecipeMatch]:
     """Resolve a direct recipe from raw user input, or return None / a
     clarify question when the target is ambiguous."""
+    command = re.sub(r"^please\s+", "", user_input.strip(), flags=re.I).rstrip(".!")
+    desktop = re.fullmatch(r"desktop media (toggle|next|previous|volume up|volume down)", command, re.I)
+    lookup = re.fullmatch(r"spotify search (.{1,200})", command, re.I)
+    if desktop or lookup or command.lower() == "open spotify":
+        if desktop:
+            args = {"action": "desktop_" + desktop[1].lower().replace(" ", "_")}
+            target = "system-volume" if "volume" in args["action"] else "active-media-app"
+        elif lookup:
+            args = {"action": "desktop_search", "query": lookup[1].strip()}
+            target = "spotify"
+        else:
+            args = {"action": "desktop_open"}
+            target = "spotify"
+        return RecipeMatch("media_control", "media_control", command, args, [f"engine:{target}"])
+
+    playback = re.fullmatch(
+        r"(play|resume|pause|toggle|stop|next|previous|prev|skip|mute|unmute|volume up|volume down)"
+        r"(?: track| song| music)? (?:on )?spotify", command, re.I)
+    volume = re.fullmatch(r"(?:set )?spotify volume(?: to)? (\d{1,3})(?:%| percent)?", command, re.I)
+    search = re.fullmatch(r"play (?:track named )?(.{1,200}) on spotify", command, re.I)
+    if playback or search or volume:
+        # "Play music on Spotify" resumes playback. Explicit search still
+        # lets the widget play a track named "Music", "Song" or "Track".
+        if playback:
+            verb = playback[1].lower().replace(" ", "_")
+            args = {"action": {"resume": "play", "skip": "next", "prev": "previous"}.get(verb, verb)}
+        elif volume:
+            args = {"action": "volume", "value": int(volume[1])}
+        else:
+            args = {"action": "search_play", "query": search[1].strip()}
+        return RecipeMatch("media_control", "media_control", command, args, ["engine:spotify"])
+
     diagnostics = _DIAGNOSTIC.search(user_input)
     if diagnostics:
         return RecipeMatch(

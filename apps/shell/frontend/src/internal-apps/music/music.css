@@ -1,0 +1,43 @@
+.music-card, .music-settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 13px;
+}
+.music-card {
+  flex-flow: column nowrap;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  text-align: center;
+  background: radial-gradient(ellipse at top, #1ed76022, transparent 72%);
+}
+.music-card small { letter-spacing: .15em; font-weight: 600; }
+.music-info, .music-card p { margin: auto; overflow-wrap: anywhere; }
+.music-info strong { display: block; font-size: 1.45em; line-height: 1.25; }
+.music-card { container-type: inline-size; }
+@container (max-width: 290px) {
+  .music-card .music-buttons button { padding-inline: 7px; }
+  .music-buttons { gap: 3px; }
+}
+.music-info span { display: block; opacity: .75; margin: 5px; }
+.music-buttons, .music-card form { display: flex; align-items: center; gap: 6px; max-width: 100%; }
+:is(.music-card, .music-settings) :is(button, input) {
+  font: inherit;
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  background: transparent;
+  border-radius: 18px;
+  padding: 7px 11px;
+}
+:is(.music-card, .music-settings) button { cursor: pointer; white-space: nowrap; }
+:is(.music-card, .music-settings) button:disabled { opacity: .5; cursor: default; }
+:is(.music-card, .music-settings) button:hover:not(:disabled), .music-card button.music-play {
+  background: #1ed760;
+  color: #0b2413;
+}
+:is(.music-card, .music-settings) input { min-width: 0; flex: 1; }
+.music-settings code { overflow-wrap: anywhere; width: 100%; user-select: text; }

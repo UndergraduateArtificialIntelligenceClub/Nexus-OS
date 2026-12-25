@@ -174,7 +174,9 @@ def _is_uuid(value: str) -> bool:
 
 
 def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
+    from api.spotify import router as spotify_router
     router = APIRouter(prefix=PREFIX)
+    router.include_router(spotify_router)
 
     @router.get("/health")
     async def health() -> dict[str, Any]:
