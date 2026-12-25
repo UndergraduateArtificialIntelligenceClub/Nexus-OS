@@ -20,7 +20,9 @@ export interface CommandContext {
 
 export function runCommand(text: string, ctx: CommandContext): Reply {
   const { desktop } = ctx
-  if (/^(?:please )?(?:play|pause|next|previous|skip|toggle|volume|mute|unmute|resume|stop|set)\b.*\bspotify\b/i.test(text.trim()))
+  const media = /^(?:please )?(?:desktop media\b|spotify search\b|open spotify$)/i
+  const playback = /^(?:please )?(?:play|pause|next|prev|previous|skip|toggle|volume|mute|unmute|resume|stop|set)\b.*\bspotify\b/i
+  if (media.test(text.trim()) || playback.test(text.trim()))
     return { text: 'Connect the engine to control Spotify.', error: true }
   const search = /^(?:please\s+)?(?:can you\s+)?(?:search\s+(?:the\s+)?(?:web\s+(?:for\s+)?|for\s+)|look\s+up\s+|google\s+|find\s+(?:me\s+)?)(.+)$/i.exec(text.trim())
   if (search) return { text: desktop.startBrowserSearch(search[1]) }

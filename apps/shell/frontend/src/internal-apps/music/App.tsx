@@ -18,7 +18,7 @@ interface Player {
 
 const endpoint = (path: string) => engineBaseUrl() + '/api/v1/spotify/' + path
 
-function usePlayer(path: 'status' | 'player') {
+function usePlayer(path: 'status' | 'player', revision = 0) {
   const [player, setPlayer] = useState<Player>()
   useEffect(() => {
     const controller = new AbortController()
@@ -29,7 +29,7 @@ function usePlayer(path: 'status' | 'player') {
         if (!res.ok) throw new Error()
         const data = await res.json()
         if (typeof data.connected !== 'boolean') throw new Error()
-        setPlayer(data)
+        if (!controller.signal.aborted) setPlayer(data)
       } catch {
         if (!controller.signal.aborted) setPlayer({ connected: false, error: 'Engine unavailable' })
       }
@@ -40,7 +40,7 @@ function usePlayer(path: 'status' | 'player') {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [path])
+  }, [path, revision])
   return player
 }
 
@@ -50,17 +50,24 @@ async function browse(url: string) {
 }
 
 export function SpotifySettings() {
-  const player = usePlayer('status')
+  const [revision, setRevision] = useState(0)
+  const player = usePlayer('status', revision)
+  const [busy, setBusy] = useState(false)
   const [clientId, setClientId] = useState('')
   const [message, setMessage] = useState('')
+  const [disconnectFailed, setDisconnectFailed] = useState(false)
   async function connect(disconnect: boolean) {
+    setBusy(true)
+    setDisconnectFailed(false)
+    setMessage('')
     try {
       const response = await fetch(endpoint(disconnect ? 'disconnect' : 'connect'), {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: clientId.trim() }),
+        body: disconnect ? undefined : JSON.stringify({ client_id: clientId.trim() }),
       })
       if (!response.ok) throw new Error()
       if (disconnect) {
+        setRevision(current => current + 1)
         setMessage('Disconnected')
         return
       }
@@ -69,21 +76,25 @@ export function SpotifySettings() {
       await browse(url)
       setMessage('Finish signing in through your browser.')
     } catch {
-      setMessage('Check your client ID and local engine, then try again.')
+      if (disconnect) setDisconnectFailed(true)
+      else setMessage('Check your client ID and local engine, then try again.')
+    } finally {
+      setBusy(false)
     }
   }
   return (
     <div className="music-settings">
       {player?.connected ? (
         <><span>Connected for this engine session</span>
-          <button onClick={() => void connect(true)}>Disconnect</button></>
+          <button disabled={busy} onClick={() => void connect(true)}>Disconnect</button>
+          {disconnectFailed && <span role="alert">Could not disconnect. Check the engine and retry.</span>}</>
       ) : (
         <>
           <span>Register this redirect in your Spotify app</span>
           <code>http://127.0.0.1:8000/api/v1/spotify/callback</code>
           <input aria-label="Spotify client ID" placeholder="Spotify client ID" value={clientId}
             onChange={event => setClientId(event.target.value)} />
-          <button disabled={!/^[a-zA-Z0-9]{32}$/.test(clientId.trim())}
+          <button disabled={busy || !/^[a-zA-Z0-9]{32}$/.test(clientId.trim())}
             onClick={() => void connect(false)}>Connect Spotify</button>
           <span role="status">{message || player?.error || 'Premium only. On Windows, use Music without connecting for desktop controls.'}</span>
         </>
@@ -132,7 +143,7 @@ export function MusicApp() {
           {player.volume != null && <span>Volume {player.volume}%</span>}
           <form onSubmit={event => {
             event.preventDefault()
-            if (query.trim()) send(desktop ? 'spotify search ' + query.trim() : 'play ' + query.trim() + ' on spotify')
+            if (query.trim()) send(desktop ? 'spotify search ' + query.trim() : 'play track named ' + query.trim() + ' on spotify')
           }}>
             <input placeholder="Song or artist" aria-label="Spotify search" maxLength={200}
               value={query} onChange={event => setQuery(event.target.value)} />

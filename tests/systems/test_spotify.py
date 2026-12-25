@@ -12,6 +12,10 @@ from conftest import make_envelope
 
 @pytest.mark.parametrize("command,action", [
     ("play Northern Lights on Spotify", "search_play"),
+    ("play track named Music on Spotify", "search_play"),
+    ("Please play music on Spotify.", "play"),
+    ("prev on Spotify", "previous"),
+    ("skip track on Spotify", "next"),
     ("pause spotify", "pause"),
     ("set Spotify volume to 40 percent", "volume"),
 ])
@@ -27,6 +31,26 @@ async def test_media_approval(engine, monkeypatch, command, action):
     assert result.status == "completed"
     control.assert_awaited_once()
     assert control.await_args.kwargs["action"] == action
+    if command.startswith("play track named"):
+        assert control.await_args.kwargs["query"] == "Music"
+
+
+@pytest.mark.parametrize("command", ["next on Spotify", "desktop media next"])
+async def test_rejected_skip_never_controls_playback(engine, monkeypatch, command):
+    from unittest.mock import Mock
+    from agent.tools import desktop_media
+
+    remote, local = AsyncMock(), Mock()
+    monkeypatch.setattr(spotify, "control", remote)
+    monkeypatch.setattr(desktop_media, "desktop_control", local)
+    request = make_envelope(command)
+    pending = await engine.handle_request(request)
+    assert pending.status == "awaiting_approval"
+    result = await engine.resume_after_decision(
+        pending.pending_approval["approval_id"], "rejected", request.session_id)
+    assert result.status == "failed"
+    remote.assert_not_called()
+    local.assert_not_called()
 
 
 @pytest.mark.parametrize("args", [

@@ -50,14 +50,16 @@ def match_recipe(user_input: str, settings: Any) -> Optional[RecipeMatch]:
         return RecipeMatch("media_control", "media_control", command, args, [f"engine:{target}"])
 
     playback = re.fullmatch(
-        r"(play|resume|pause|toggle|stop|next|previous|skip|mute|unmute|volume up|volume down)"
+        r"(play|resume|pause|toggle|stop|next|previous|prev|skip|mute|unmute|volume up|volume down)"
         r"(?: track| song| music)? (?:on )?spotify", command, re.I)
     volume = re.fullmatch(r"(?:set )?spotify volume(?: to)? (\d{1,3})(?:%| percent)?", command, re.I)
-    search = re.fullmatch(r"play (.{1,200}) on spotify", command, re.I)
+    search = re.fullmatch(r"play (?:track named )?(.{1,200}) on spotify", command, re.I)
     if playback or search or volume:
-        if playback and not search:
+        # "Play music on Spotify" resumes playback. Explicit search still
+        # lets the widget play a track named "Music", "Song" or "Track".
+        if playback:
             verb = playback[1].lower().replace(" ", "_")
-            args = {"action": {"resume": "play", "skip": "next"}.get(verb, verb)}
+            args = {"action": {"resume": "play", "skip": "next", "prev": "previous"}.get(verb, verb)}
         elif volume:
             args = {"action": "volume", "value": int(volume[1])}
         else:

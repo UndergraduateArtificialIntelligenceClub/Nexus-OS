@@ -6,6 +6,18 @@ import { MusicApp, SpotifySettings } from './App'
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('refreshes Settings immediately after disconnecting', async () => {
+  let connected = true
+  vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    if (url.endsWith('/disconnect') && options.method === 'PUT') connected = false
+    return Response.json({ connected })
+  })
+  renderWithProviders(<SpotifySettings />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Disconnect' }))
+  expect(await screen.findByText('Disconnected')).toBeVisible()
+  expect(screen.getByLabelText('Spotify client ID')).toBeVisible()
+})
+
 it('explains setup without exposing playback controls', async () => {
   vi.stubGlobal('fetch', async () => Response.json({ connected: false }))
   renderWithProviders(<MusicApp />)
@@ -25,7 +37,7 @@ it('routes track changes and search through the agent', async () => {
   await user.click(screen.getByRole('button', { name: 'Next track' }))
   await user.type(screen.getByLabelText('Spotify search'), 'Northern Lights{Enter}')
   expect(agent.mock.calls.map(([text]) => text)).toEqual([
-    'pause spotify', 'next spotify', 'play Northern Lights on spotify',
+    'pause spotify', 'next spotify', 'play track named Northern Lights on spotify',
   ])
 })
 

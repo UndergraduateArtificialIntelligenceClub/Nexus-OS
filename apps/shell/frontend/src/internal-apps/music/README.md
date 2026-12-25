@@ -33,7 +33,9 @@ Tokens stay in the engine process. Disconnect in Settings to clear them. Sign in
 
 Try saying or typing “pause Spotify”, “play Spotify”, “next track on Spotify”, “previous track on Spotify”, “set Spotify volume to 40 percent” or “play Northern Lights on Spotify”. Search starts the first matching track. Volume buttons adjust the current device by ten percentage points when supported.
 
-The widget submits the same requests through the agent. The reversible-write policy controls approval. The Settings and player endpoints expose connection state and track metadata only, with no playback endpoint that bypasses the gateway.
+“Play music on Spotify” resumes playback. Use “play track named Music on Spotify” to search for that title instead. The widget uses this explicit wording for every search.
+
+The widget submits requests through the agent. The reversible-write policy controls approval. The Settings and player endpoints expose connection state and track metadata only, with no playback endpoint that bypasses the gateway.
 
 ## Verification
 
