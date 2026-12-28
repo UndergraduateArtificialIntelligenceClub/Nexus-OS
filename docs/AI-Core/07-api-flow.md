@@ -80,7 +80,7 @@ Events only go to sockets of the same `session_id`. If no socket is open, events
 | `task.progress` | `{task_id, tool_id, status}` | A task finished. `tool_id` is `null` for a task that called no tool. |
 | `ui.command` | `{command_id, action, app_id, data}` | An approved native tool needs the shell. **Must be acked.** |
 | `run.interrupt` | `{kind: "confirm"\|"clarify", message, options}` | The run is paused for the user |
-| `run.response` | `{speech, widgets[]}` | Final answer (speak it, show it). `widgets` is `[]` until tools produce them; search results can be inferred into a video / image / article widget (`_infer_media_widget`), and the shell routes media payloads into the right widget via `presentInWidget`. |
+| `run.response` | `{speech, widgets[]}` | Final answer (speak it, show it). `widgets` holds typed payloads (`schemas/widgets.py`) built from observed tool outputs by `api/widgets.py`: searches, fetched pages and created documents; search results can also be inferred into a video / image / article widget (`infer_media_widget`). The shell validates and places them with `showRunWidgets`. |
 | `run.completed` | `{status: "ok"\|"failed"\|"cancelled"}` | Always the last event of a run. Details: `GET /agent/runs/{run_id}`. |
 | `run.error` | `{error: {code, message, details}}` | Run failed, or *this socket* sent a bad message |
 | `agent.updated` | `{agent_id, role, label, status, since, owner_run_id, last_activity, updated_at}` | An agent appeared or its status/activity changed. Full identity every time; upsert by `agent_id`. Not the avatar (`agent.state`) |

@@ -190,6 +190,8 @@ async def document_create(args: dict[str, Any], ctx: AdapterContext) -> dict[str
     return {
         "artifact_id": artifact_id,
         "path": str(path),
+        "title": args["title"],
+        "content": args["content"],
         "receipt": None,
     }
 

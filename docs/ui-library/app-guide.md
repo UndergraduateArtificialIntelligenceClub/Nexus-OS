@@ -291,7 +291,7 @@ the media kit (plan §3.G):
   `poster` and `source`.
 - The engine delivers typed payloads (`run.response.widgets`, plan §6.3):
   `image | video | article | search`. Search results can be inferred into a video,
-  image, or article widget (`_infer_media_widget`), and the shell routes any media
+  image, or article widget (`infer_media_widget`), and the shell routes any media
   payload into the right widget via `presentInWidget` (making room by minimizing idle
   widgets, then restoring the preserved app's fullscreen). Your widget maps a payload
   to a layout — don't parse raw HTML, don't hit the network directly from the widget.

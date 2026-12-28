@@ -110,3 +110,14 @@ async def test_supervised_fetch_preserves_redirect_sources(engine):
     assert result.status == "completed"
     assert "Multimodal Agents" in result.response_text
     assert result.evidence_refs == [original, final]
+
+    from api.runs import RunManager, RunRecord
+    from api.hub import SessionHub
+    record = RunRecord(request.request_id, request.session_id, "text",
+                       request_ids=[request.request_id, result.request_id])
+    RunManager(engine, SessionHub())._complete(record, result)
+    assert record.status == "completed"
+    widget, = record.response["widgets"]
+    assert widget["kind"] == "article"
+    assert widget["evidenceRefs"] == [original, final]
+    assert widget["blocks"] and all(block["kind"] == "paragraph" for block in widget["blocks"])

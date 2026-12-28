@@ -1,0 +1,35 @@
+{
+  "valid": [
+    { "kind": "image", "src": "https://example.org/a.png", "alt": "A chart" },
+    { "kind": "video", "src": "https://example.org/v.mp4", "poster": "https://example.org/p.jpg", "source": "Example" },
+    { "kind": "video", "src": "https://youtu.be/abc", "embedUrl": "https://www.youtube-nocookie.com/embed/abc?rel=0", "title": "Clip" },
+    {
+      "kind": "article",
+      "title": "Multimodal Agents",
+      "blocks": [
+        { "kind": "heading", "level": 2, "text": "Overview" },
+        { "kind": "paragraph", "text": "Agents can see and act." },
+        { "kind": "list", "items": ["vision", "tools"] }
+      ],
+      "evidenceRefs": ["https://example.org/article", "https://example.org/archive/article"]
+    },
+    {
+      "kind": "search",
+      "query": "desktop agents",
+      "results": [
+        { "title": "Desktop agents", "url": "https://example.com/a", "snippet": "An overview", "source": "Example" }
+      ],
+      "cursor": null,
+      "notice": "One provider timed out."
+    }
+  ],
+  "invalid": [
+    { "kind": "hologram", "src": "https://example.org/x" },
+    { "kind": "video" },
+    { "kind": "video", "src": "https://example.org/v.mp4", "embedUrl": null },
+    { "kind": "image", "src": "https://example.org/a.png" },
+    { "kind": "article", "title": "T", "blocks": [{ "kind": "heading", "level": 4, "text": "x" }], "evidenceRefs": [] },
+    { "kind": "article", "title": "T", "blocks": [], "evidenceRefs": "https://example.org" },
+    { "kind": "search", "query": "q", "results": [{ "title": "t", "url": "https://e.com" }] }
+  ]
+}
