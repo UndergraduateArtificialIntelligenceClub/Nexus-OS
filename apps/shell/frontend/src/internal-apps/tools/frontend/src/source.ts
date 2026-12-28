@@ -228,18 +228,18 @@ export function withFallback(
     setRequireApproval(toolId, requireApproval) {
       return (mode === 'live' ? primary : fallback).setRequireApproval(toolId, requireApproval)
     },
-    // Policy methods are resolved at load time (before `mode` is known),
-    // preferring the engine when it exposes them and falling back otherwise.
+    // Policies follow whichever source served the last `list()`, like the
+    // toggles above, so an offline edit never pretends to reach the engine.
     ...(primary.listAgentPolicies || fallback.listAgentPolicies
       ? {
           listAgentPolicies: () =>
-            (primary.listAgentPolicies ?? fallback.listAgentPolicies)!(),
+            ((mode === 'offline' ? undefined : primary.listAgentPolicies) ?? fallback.listAgentPolicies)!(),
         }
       : {}),
     ...(primary.putAgentPolicy || fallback.putAgentPolicy
       ? {
           putAgentPolicy: (agentRole: string, policy: AgentPolicyView) =>
-            (primary.putAgentPolicy ?? fallback.putAgentPolicy)!(agentRole, policy),
+            ((mode === 'offline' ? undefined : primary.putAgentPolicy) ?? fallback.putAgentPolicy)!(agentRole, policy),
         }
       : {}),
   }

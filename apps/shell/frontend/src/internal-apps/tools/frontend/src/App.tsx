@@ -71,10 +71,9 @@ export function ToolsManager({ size, mode: fullscreenMode = 'widget', source, no
     setLoad({ state: 'loading' })
     setNotice(null)
     try {
-      const [tools, policies] = await Promise.all([
-        source.list(),
-        source.listAgentPolicies ? source.listAgentPolicies() : Promise.resolve({}),
-      ])
+      // In order: the tool list decides live or offline, and policies follow it.
+      const tools = await source.list()
+      const policies = source.listAgentPolicies ? await source.listAgentPolicies() : {}
       if (!alive.current) return
       setLoad({ state: 'ready', tools, policies })
       setMode('mode' in source ? source.mode : null)

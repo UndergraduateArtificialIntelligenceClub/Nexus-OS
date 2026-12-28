@@ -22,6 +22,9 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 
+SUPERVISOR_ROLE = "supervisor"
+
+
 @dataclass(frozen=True)
 class PolicyDenial:
     layer: str  # "global_policy" | "agent_policy"
@@ -84,7 +87,11 @@ def _rule_matches(
 
 
 def _delegation_roles(repos: Any, task_id: Optional[str]) -> list[str]:
-    """Target agent role first, then every delegating ancestor role."""
+    """Target agent role first, then every delegating ancestor role.
+
+    The supervisor plans every task but is not a task itself, so the parent
+    chain never names it; it is always the outermost delegator.
+    """
     roles: list[str] = []
     seen_tasks: set[str] = set()
     task_id_now = task_id
@@ -103,6 +110,8 @@ def _delegation_roles(repos: Any, task_id: Optional[str]) -> list[str]:
             except (TypeError, ValueError):
                 payload = {}
         task_id_now = task.get("parent_task_id") or payload.get("parent_task_id")
+    if roles and SUPERVISOR_ROLE not in roles:
+        roles.append(SUPERVISOR_ROLE)
     return roles
 
 

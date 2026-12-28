@@ -7,7 +7,7 @@ import { defaultFileSource, type FileEntry, type FileRoot, type FileSource } fro
 import { FileViewer } from './viewers'
 import { putMedia, showInWidget, type AnyMediaPayload } from '@/apps/mediaInbox'
 import { getSharedSpaces, subscribeSharedSpaces } from '@/shell/sharedSpaces'
-import { subscribeOpenInFiles } from '@/apps/filesLink'
+import { settleOpenInFiles, subscribeOpenInFiles } from '@/apps/filesLink'
 import { DesktopContext } from '@/wm/desktopStore'
 import type { ArticleBlock } from '@/types/agentEvents'
 import './files.css'
@@ -160,7 +160,7 @@ export function Files({ size, mode, source }: FilesProps) {
   // folder and select the file so the deliverable is one click away.
   useEffect(() => {
     let alive = true
-    return subscribeOpenInFiles((path) => {
+    const unsubscribe = subscribeOpenInFiles((path) => {
       void (async () => {
         for (const candidate of roots) {
           let home: string
@@ -197,10 +197,16 @@ export function Files({ size, mode, source }: FilesProps) {
             setError(messageOf(new Error(`no file at ${path}.`)))
             setPhase('error')
           }
+          settleOpenInFiles(path)
           return
         }
+        if (alive) settleOpenInFiles(path)
       })()
     })
+    return () => {
+      alive = false
+      unsubscribe()
+    }
   }, [roots, source])
 
   const switchRoot = (id: string) => {

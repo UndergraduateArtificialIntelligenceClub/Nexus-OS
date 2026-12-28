@@ -251,6 +251,20 @@ def test_roster_row_shows_agent_policy_denial_reason(client, runtime):
     assert detail["agent_role"] == "recipe"
 
 
+def test_supervisor_policy_narrows_every_task_it_delegates(client, runtime):
+    """The supervisor hands out every task, so its limits bind all of them (#61)."""
+    runtime.engine.repos.agent_tool_policies.set("supervisor", denied_tools=["open_application"])
+    with client.websocket_connect(f"/api/v1/ws?session_id={SESSION}") as ws:
+        run_id = _start(client, "open browser")
+        _until(ws, "run.interrupt")
+        client.post(f"/api/v1/agent/runs/{run_id}/resume", json={"resume": "yes"})
+        _until(ws, "run.completed")
+
+    task = next(row for row in _roster(client).values() if row["role"] == "recipe")
+    assert task["status"] == "error"
+    assert "blocked by agent policy: open_application" in task["last_activity"]
+
+
 def test_agent_policy_endpoint_is_the_tools_manager_seam(client):
     put = client.put("/api/v1/agent-policies/discovery",
                      json={
