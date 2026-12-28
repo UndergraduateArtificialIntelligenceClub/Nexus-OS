@@ -162,15 +162,23 @@ export function Files({ size, mode, source }: FilesProps) {
     let alive = true
     const unsubscribe = subscribeOpenInFiles((path) => {
       void (async () => {
+        // The deepest root that holds the path wins. Home usually contains the
+        // artifact folder too, but that folder is hidden, and only its own
+        // root's home() grants the desktop app access to read it.
+        const owners: { candidate: FileRoot; home: string; base: string }[] = []
         for (const candidate of roots) {
-          let home: string
           try {
-            home = await candidate.home()
+            const home = await candidate.home()
+            const base = home.replace(/[\\/]+$/, '')
+            if (path === base || path.startsWith(base + '/') || path.startsWith(base + '\\')) {
+              owners.push({ candidate, home, base })
+            }
           } catch {
-            continue
+            // This root is unavailable; another may still hold the file.
           }
-          const base = home.replace(/[\\/]+$/, '')
-          if (path !== base && !path.startsWith(base + '/') && !path.startsWith(base + '\\')) continue
+        }
+        owners.sort((a, b) => b.base.length - a.base.length)
+        for (const { candidate, home, base } of owners.slice(0, 1)) {
           const sep = path.includes('\\') ? '\\' : '/'
           const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
           const name = cut >= 0 ? path.slice(cut + 1) : path
