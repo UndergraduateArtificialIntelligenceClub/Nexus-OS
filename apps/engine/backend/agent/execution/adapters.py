@@ -181,8 +181,18 @@ async def document_create(args: dict[str, Any], ctx: AdapterContext) -> dict[str
     root.mkdir(parents=True, exist_ok=True)
     artifact_id = f"artifact:{uuid4().hex}"
     safe_title = args["title"].replace(" ", "_")[:60]
+    # Every artifact owns its file: a same-titled report must never overwrite an
+    # earlier one, nor delete it when this run is cancelled or pruned (#60).
     path = root / f"{safe_title}.md"
-    path.write_text(args["content"], encoding="utf-8")
+    suffix = 2
+    while True:
+        try:
+            with path.open("x", encoding="utf-8") as handle:
+                handle.write(args["content"])
+            break
+        except FileExistsError:
+            path = root / f"{safe_title}-{suffix}.md"
+            suffix += 1
     # The row starts pending: a roster only links it once the gateway records
     # a succeeded receipt, and a cancelled execution can delete it cleanly (#60).
     ctx.repos.artifacts.register(

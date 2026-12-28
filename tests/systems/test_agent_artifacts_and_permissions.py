@@ -176,6 +176,50 @@ def test_cancel_run_leaves_no_orphaned_artifact_references(client, runtime):
     assert pending == []
 
 
+def _create_report(engine, run_id: str, title: str, body: str) -> Path:
+    from agent.execution.adapters import document_create
+
+    async def create():
+        current_run_id.set(run_id)
+        current_task_id.set(f"task:{run_id}")
+        current_execution_id.set(f"exec:{run_id}")
+        return await document_create({"title": title, "content": body}, engine.adapter_context)
+
+    output = run(create())
+    engine.repos.artifacts.confirm(f"exec:{run_id}")
+    return Path(output["path"])
+
+
+def test_cancelling_a_run_keeps_another_runs_same_titled_report(runtime):
+    """Cleanup deletes by path, so two runs must never share a file (#60)."""
+    from api.artifact_cleanup import cleanup_run_artifacts
+
+    engine = runtime.engine
+    first = _create_report(engine, "run:first", "Weekly report", "first")
+    second = _create_report(engine, "run:second", "Weekly report", "second")
+    assert first != second
+    cleanup_run_artifacts(engine, runtime.roster, "run:second")
+    assert not second.exists()
+    assert first.read_text(encoding="utf-8") == "first"
+    assert [r["path"] for r in engine.repos.artifacts.list_for_run("run:first")] == [str(first)]
+
+
+def test_retention_never_prunes_ownerless_reports(runtime):
+    """Reports from before roster linkage have no owner and are kept (#60)."""
+    engine = runtime.engine
+    root = engine.settings.artifact_root
+    root.mkdir(parents=True, exist_ok=True)
+    legacy = [root / f"legacy-{i}.md" for i in range(13)]
+    for i, path in enumerate(legacy):
+        path.write_text("old", encoding="utf-8")
+        engine.repos.artifacts.register(
+            artifact_id=f"artifact:legacy:{i}", path=str(path),
+            media_type="text/markdown", title=path.stem, request_id=None,
+        )
+    _create_report(engine, "run:new", "New report", "new")
+    assert all(path.exists() for path in legacy)
+
+
 # --- #61: gateway-enforced per-agent permissions ----------------------------
 
 

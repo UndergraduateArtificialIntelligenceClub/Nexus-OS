@@ -815,9 +815,11 @@ class ArtifactRepository(BaseRepository):
     def prune(self, limit: int = MAX_ARTIFACTS_PER_OWNER) -> list[dict[str, Any]]:
         """Retention policy: keep at most ``limit`` confirmed artifacts per
         (task, run) owner, delete the rest. Returns removed rows so the caller
-        can delete their files."""
+        can delete their files. Ownerless rows predate roster linkage and are
+        never pruned: they are the user's existing reports, not one agent's."""
         groups = self._fetch_all(
-            "SELECT DISTINCT task_id, owner_run_id FROM knowledge_artifacts"
+            "SELECT DISTINCT task_id, owner_run_id FROM knowledge_artifacts "
+            "WHERE task_id IS NOT NULL OR owner_run_id IS NOT NULL"
         )
         removed: list[dict[str, Any]] = []
         for group in groups:
