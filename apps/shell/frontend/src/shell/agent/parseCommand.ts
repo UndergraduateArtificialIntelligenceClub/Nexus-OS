@@ -20,6 +20,18 @@ export type Command =
   | { type: 'theme'; theme: 'light' | 'dark' | 'toggle' }
   | { type: 'help' }
   | { type: 'unknown' }
+  // Tiling / focus verbs (mirror the keybinding registry).
+  | { type: 'focus'; dir: 'left' | 'right' | 'up' | 'down' }
+  | { type: 'focusNext' }
+  | { type: 'focusPrev' }
+  | { type: 'toggleFloating'; appId: AppId }
+  | { type: 'grow'; appId: AppId }
+  | { type: 'shrink'; appId: AppId }
+  | { type: 'center'; appId: AppId }
+  | { type: 'resetSize'; appId: AppId }
+  | { type: 'closeFocused' }
+  | { type: 'showDesktop' }
+  | { type: 'hideDesktop' }
 
 const has = (text: string, words: string[]) => words.some((w) => new RegExp(`\\b${w}\\b`).test(text))
 const includes = (text: string, phrases: string[]) => phrases.some((p) => text.includes(p))
@@ -29,13 +41,15 @@ function findApp(text: string): AppId | undefined {
 }
 
 function findSize(text: string): SizeRequest | undefined {
+  const custom = /\b([1-9])\s*[x×]\s*([1-9])\b/i.exec(text) || /\b([1-9])\s+by\s+([1-9])\b/i.exec(text)
+  if (custom) return `${custom[1]}x${custom[2]}` as SizeRequest
   if (has(text, ['bigger', 'larger', 'grow', 'expand'])) return 'up'
   if (has(text, ['smaller', 'shrink'])) return 'down'
-  if (has(text, ['small', 'tiny', 'compact', '1x1'])) return '1x1'
-  if (has(text, ['panorama', 'widest', '4x2']) || text.includes('extra wide')) return '4x2'
-  if (has(text, ['tall', '1x2'])) return '1x2'
-  if (has(text, ['medium', 'wide', '2x1'])) return '2x1'
-  if (has(text, ['large', 'big', 'huge', '2x2'])) return '2x2'
+  if (has(text, ['small', 'tiny', 'compact'])) return '1x1'
+  if (has(text, ['panorama', 'widest']) || text.includes('extra wide')) return '4x2'
+  if (has(text, ['tall'])) return '1x2'
+  if (has(text, ['medium', 'wide'])) return '2x1'
+  if (has(text, ['large', 'big', 'huge'])) return '2x2'
   return undefined
 }
 
@@ -69,12 +83,42 @@ export function parseCommand(input: string): Command {
 
   if (has(text, ['tidy', 'arrange', 'rearrange', 'organize', 'organise']) || text.includes('clean up'))
     return { type: 'tidy' }
-  if (has(text, ['hide', 'close', 'remove', 'dismiss', 'clear'])) {
+  if (has(text, ['hide', 'close', 'remove', 'dismiss', 'clear', 'shut', 'quit', 'exit'])) {
     if (has(text, ['all', 'everything']) || text === 'clear') return { type: 'closeAll' }
     if (appId) return { type: 'close', appId }
   }
   if (appId && size && has(text, ['make', 'resize', 'set', 'bigger', 'smaller', 'larger', 'grow', 'shrink', 'expand']))
     return { type: 'resize', appId, size }
+  if (appId && (has(text, ['open', 'launch', 'start', 'show', 'pull', 'bring']) || !size))
+    return { type: 'open', appId, size }
+
+  // ---- Tiling / focus verbs ----
+  const dir = findDir(text)
+  if (dir && has(text, ['focus', 'move focus', 'go']))
+    return { type: 'focus', dir }
+  if (has(text, ['focus next', 'next window', 'cycle window'])) return { type: 'focusNext' }
+  if (has(text, ['focus prev', 'focus previous', 'previous window'])) return { type: 'focusPrev' }
+
+  if (appId && has(text, ['float', 'floating'])) return { type: 'toggleFloating', appId }
+  if (appId && has(text, ['grow', 'bigger', 'larger', 'expand'])) return { type: 'grow', appId }
+  if (appId && has(text, ['shrink', 'smaller', 'compact'])) return { type: 'shrink', appId }
+  if (appId && has(text, ['center', 'middle'])) return { type: 'center', appId }
+  if (appId && has(text, ['reset'])) return { type: 'resetSize', appId }
+
+  if (has(text, ['focused', 'the window', 'current window']) && has(text, ['close', 'remove', 'dismiss']))
+    return { type: 'closeFocused' }
+
+  if (has(text, ['show desktop', 'clear desktop'])) return { type: 'showDesktop' }
+  if (has(text, ['hide desktop', 'restore desktop', 'bring back desktop'])) return { type: 'hideDesktop' }
+
   if (appId) return { type: 'open', appId, size }
   return { type: 'unknown' }
+}
+
+function findDir(text: string): 'left' | 'right' | 'up' | 'down' | undefined {
+  if (has(text, ['left'])) return 'left'
+  if (has(text, ['right'])) return 'right'
+  if (has(text, ['up'])) return 'up'
+  if (has(text, ['down'])) return 'down'
+  return undefined
 }

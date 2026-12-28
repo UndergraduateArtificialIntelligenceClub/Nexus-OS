@@ -26,6 +26,16 @@
   gap: var(--s-sm);
 }
 
+.nx-timer-presets {
+  display: flex;
+  gap: var(--s-xs);
+}
+
+/* Fullscreen: an ambient countdown readable across the room. */
+.nx-timer--full .nx-timer-time {
+  font-size: clamp(80px, 16vmin, 200px);
+}
+
 /* The hide control is a quiet extra, not the main verb. */
 .nx-timer-away {
   color: var(--muted);

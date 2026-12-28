@@ -21,6 +21,7 @@ The supplied brief establishes the architecture's intent, named graph nodes, mem
 5. Keep [05 - Reference glossary](05-reference-glossary.md) open as the canonical vocabulary, inventory, and Mermaid source.
 6. Follow [06 - Extending NEXUS](06-extending-nexus.md) whenever you add a tool, module, or agent.
 7. Use [07 - API flow](07-api-flow.md) for the shell ⇄ engine surface: `/api/v1` runs, WebSocket events, `ui.command`, avatar states.
+8. Use [08 - Multi-step task runtime](08-task-runtime.md) for the task queue semantics (status/priority/cancel), error triage, and how planning composes with the supervisor/worker graphs (one orchestrator).
 
 The companion [diagram PDF](NEXUS-AI-CORE-Architecture-Diagrams.pdf) contains six zoomable, vector diagrams:
 

@@ -98,6 +98,8 @@ The current orb is *the* avatar. Options to discuss with the Agent team:
 2. Are pause/resume/cancel technically honest today, or aspirational? Roster
    rows must never show verbs the engine can't perform.
 3. Scheduled duties: engine-side or shell-side timers?
+   **Answered (issue #59):** engine-side, one scheduler shared with the
+   reminders runtime; see [duties-and-actions.md](../automations/duties-and-actions.md).
 4. Permissions model: who approves what, and where does it surface (roster vs
    interrupt panel)?
 5. Do agents ever own files/artifacts the Files viewer should show? If yes, the

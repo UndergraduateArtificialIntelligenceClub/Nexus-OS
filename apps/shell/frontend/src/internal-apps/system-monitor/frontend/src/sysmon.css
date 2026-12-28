@@ -17,6 +17,17 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Fullscreen: the stage is the meter — larger type, roomier gaps. */
+.nx-sysmon[data-mode='full'] {
+  gap: var(--s-lg);
+  padding: 0 var(--s-lg);
+  font-size: var(--fs-body);
+}
+
+.nx-sysmon[data-mode='full'] .nx-ameter {
+  font-size: var(--fs-frame);
+}
+
 /* No telemetry yet: the honest empty state fills the card, centred. */
 .nx-sysmon-empty {
   height: 100%;

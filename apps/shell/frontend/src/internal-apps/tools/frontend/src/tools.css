@@ -65,6 +65,30 @@
   flex-basis: 100%;
 }
 
+/* Fullscreen: summary strip above a two-column, always-wide list. */
+.w-tools[data-view='full'] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-sm);
+  min-height: 0;
+}
+
+.w-tools[data-view='full'] .w-tools-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  gap: 0 var(--s-lg);
+}
+
+.w-tools[data-view='full'] .w-tools-list .w-tools-row + .w-tools-row {
+  border-top: none;
+}
+
+.w-tools[data-view='full'] .nx-toolcard {
+  border-top: 1px solid var(--line);
+  padding: var(--s-sm) 0;
+}
+
 .w-tools-used,
 .w-tools-blocked,
 .w-tools-hint {
@@ -106,4 +130,48 @@
 .w-tools-big {
   font: var(--fs-mono) var(--mono);
   color: var(--ink);
+}
+
+/* Per-agent permissions (#61): editing lives here, never on the roster. */
+.w-tools-policies {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+  padding: var(--s-sm);
+  border-top: 1px solid var(--line);
+}
+
+.w-tools-policies-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+}
+
+.w-tools-role {
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: var(--fs-micro) var(--mono);
+}
+
+.w-tools-policy-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--s-xs) var(--s-sm);
+}
+
+.w-tools-policy-hint {
+  color: var(--muted);
+}
+
+.w-tools-policy-switch .nx-mark-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

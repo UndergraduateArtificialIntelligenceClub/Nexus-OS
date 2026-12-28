@@ -30,7 +30,8 @@ class DesktopAgent:
         """Turn a resolved deterministic recipe into a C4 proposal."""
         if recipe is None:
             return None
-        risk = "reversible_write" if recipe.tool_id == "open_application" else "read_only"
+        mutates = recipe.tool_id in {"open_application", "close_application", "fullscreen_application", "tidy_desktop"}
+        risk = "reversible_write" if mutates else "read_only"
         return ToolProposal(
             proposal_id=f"proposal:{packet.task_id}",
             task_id=packet.task_id,
@@ -40,7 +41,7 @@ class DesktopAgent:
             target_refs=list(recipe.target_refs),
             reason=recipe.recipe_id.replace("_", " "),
             risk=risk,
-            side_effect=recipe.tool_id == "open_application",
+            side_effect=mutates,
             proposal_fingerprint=proposal_fingerprint(
                 recipe.tool_id, "1", dict(recipe.args), list(recipe.target_refs), packet
             ),

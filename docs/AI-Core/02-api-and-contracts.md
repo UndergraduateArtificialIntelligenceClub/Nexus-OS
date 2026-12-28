@@ -87,6 +87,7 @@ type TaskPacket = {
   scope: { allowed_targets: string[]; max_steps: number; deadline_at?: string };
   idempotency_key: string;
   attempt: number;
+  priority?: number; // 1..9, default 5; higher dispatches first among ready tasks (issue #39)
 };
 ~~~
 
@@ -180,6 +181,9 @@ Each registry entry includes `tool_id`, `version`, description, capability group
 | `file_search` | desktop.files | approved roots, pattern, limit | file metadata references | read_only | Python engine filesystem tool |
 | `document_read` | documents | artifact/file reference, extraction mode | text/evidence references | read_only | Python document adapter |
 | `document_create` | documents | artifact type, content reference, destination | artifact reference, receipt | reversible_write | Python document adapter |
+| `search_web` | discovery.web | query, provider, limit | ranked result references | read_only | Python retrieval/search tool |
+| `fetch_page` | discovery.web | URL | extracted article text + metadata | read_only | Python retrieval/browse tool |
+| `tidy_desktop` | desktop.system | — | repacked layout | reversible_write | Python desktop tool; shell grid |
 
 **Proposed:** `memory_save` is internal-only: it accepts a record created by the validator, never unreviewed free-form agent text. Future tools use the same registry structure; their existence does not grant them to every agent.
 

@@ -25,6 +25,8 @@ from typing import Any, Optional
 from uuid import uuid4
 
 from agent.execution.adapters import UnknownOutcomeError
+from agent.execution.agent_policy import PolicyDenial, evaluate_call
+from agent.execution.context import current_execution_id
 from agent.execution.desktop_bridge import DesktopBridgeUnavailable
 from search.errors import RetrievalError
 from schemas.contracts import (
@@ -68,6 +70,7 @@ class ExecutionGateway:
         self._settings = settings
         self._desktop_bridge = desktop_bridge
         self._approver: Any = None
+        self._artifact_observer: Optional[Any] = None
         if adapters is None:
             from agent.execution.adapters import ADAPTERS
 
@@ -77,6 +80,11 @@ class ExecutionGateway:
     def set_approval_service(self, approver: Any) -> None:
         """Wire the shared ApprovalService (engine owns one instance)."""
         self._approver = approver
+
+    def set_artifact_observer(self, observer: Any) -> None:
+        """Wire a callback ``(agent_id, run_id)`` notified when an artifact is
+        confirmed (#60), so the roster publishes an ``agent.updated``."""
+        self._artifact_observer = observer
 
     # ------------------------------------------------------------------
     # Public entry
@@ -109,6 +117,11 @@ class ExecutionGateway:
             )
 
         if not self._verify_fingerprint(execution, entry, approved_session_id):
+            self._audit("policy_denied", execution, {
+                "denied_by": "global_policy",
+                "rule_id": "global_policy:approval_binding",
+                "tool_id": tool_id,
+            })
             return self._rejected_receipt(
                 execution.execution_id,
                 started_at,
@@ -122,6 +135,17 @@ class ExecutionGateway:
         prior = self._prior_evidence(execution)
         if prior is not None:
             return prior
+
+        # Per-agent narrowing + delegation overlap (#61): evaluated on every
+        # call with its actual arguments, read from the store at call time.
+        denial = self._call_denial(execution, entry, tool_id)
+        if denial is not None:
+            self._repos.executions.start(execution, tool_id, fingerprint_verified=True)
+            self._audit("policy_denied", execution, denial.audit_detail())
+            return self._finish(
+                execution, ReceiptStatus.failed, started_at,
+                error=core_error(ErrorCode.POLICY_DENIED, denial.message),
+            )
 
         self._repos.executions.start(execution, tool_id, fingerprint_verified=True)
         self._audit("execution_started", execution,
@@ -173,6 +197,23 @@ class ExecutionGateway:
         if row is None:
             return None
         return json.loads(row["payload"])
+
+    def _call_denial(
+        self, execution: ExecutionRequest, entry: Any, tool_id: str
+    ) -> Optional[PolicyDenial]:
+        """Evaluate global + per-agent delegation policy with actual call args."""
+        payload = self._proposal_payload(execution.proposal_id) or {}
+        proposal_row = self._repos.proposals.get(execution.proposal_id)
+        task_id = proposal_row.get("task_id") if proposal_row else None
+        return evaluate_call(
+            self._repos,
+            self._policy,
+            entry,
+            tool_id,
+            payload.get("args") or {},
+            payload.get("target_refs") or [],
+            task_id,
+        )
 
     def _verify_fingerprint(
         self, execution: ExecutionRequest, entry: Any, approved_session_id: Optional[str]
@@ -248,15 +289,41 @@ class ExecutionGateway:
                 error=core_error(ErrorCode.TOOL_UNAVAILABLE,
                                  f"adapter {entry.adapter_id} is not available"),
             )
-        output = await asyncio.wait_for(
-            adapter_fn(args, ctx), timeout=(entry.timeout_ms or self._timeout()) / 1000
-        )
-        # The observed adapter payload is stored verbatim under "output"; the
-        # receipt's output_ref points at this audit row (C7 exteriorization).
-        return self._finish(
-            execution, ReceiptStatus.succeeded, started_at,
-            output=output, adapter_id=entry.adapter_id,
-        )
+        token = current_execution_id.set(execution.execution_id)
+        try:
+            output = await asyncio.wait_for(
+                adapter_fn(args, ctx), timeout=(entry.timeout_ms or self._timeout()) / 1000
+            )
+            # The observed adapter payload is stored verbatim under "output";
+            # the receipt's output_ref points at this audit row (C7 exteriorization).
+            receipt = self._finish(
+                execution, ReceiptStatus.succeeded, started_at,
+                output=output, adapter_id=entry.adapter_id,
+            )
+        except BaseException:
+            # A cancelled execution (CancelledError is a BaseException) never
+            # reaches _finish: drop any pending artifact file it wrote (#60).
+            self._settle_artifacts(execution, succeeded=False)
+            raise
+        else:
+            self._settle_artifacts(execution, succeeded=receipt.status == ReceiptStatus.succeeded)
+            return receipt
+        finally:
+            current_execution_id.reset(token)
+
+    def _settle_artifacts(self, execution: ExecutionRequest, succeeded: bool) -> None:
+        """Confirm or clean up artifacts written during ``execution`` (#60)."""
+        repos = self._repos
+        if succeeded:
+            repos.artifacts.confirm(execution.execution_id)
+            proposal = repos.proposals.get(execution.proposal_id)
+            task_id = proposal.get("task_id") if proposal else None
+            if self._artifact_observer is not None and task_id:
+                self._artifact_observer(task_id)
+            return
+        from api.artifact_cleanup import delete_managed_files
+        paths = repos.artifacts.drop_pending(execution.execution_id)
+        delete_managed_files(paths, self._settings)
 
     async def _execute_native(
         self, execution: ExecutionRequest, entry: Any, started_at: str

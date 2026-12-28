@@ -10,6 +10,7 @@ import {
   subscribeMedia,
   useMedia,
   type ArticlePayload,
+  type ImagePayload,
   type VideoPayload,
 } from './mediaInbox'
 
@@ -24,6 +25,7 @@ const ARTICLE: ArticlePayload = {
   evidenceRefs: ['wm/layout.ts'],
 }
 const VIDEO: VideoPayload = { kind: 'video', src: '/fixtures/test-pattern.mp4', poster: 'data:,', source: 'fixtures' }
+const IMAGE: ImagePayload = { kind: 'image', src: '/fixtures/dot.png', alt: 'dot', source: 'fixtures' }
 
 beforeEach(() => {
   localStorage.clear()
@@ -34,6 +36,7 @@ describe('media inbox', () => {
   it('starts empty', () => {
     expect(getMedia('video')).toBeNull()
     expect(getMedia('article')).toBeNull()
+    expect(getMedia('image')).toBeNull()
   })
 
   it('keeps one payload per kind, the newest winning', () => {
@@ -67,7 +70,7 @@ describe('media inbox', () => {
   it('survives a reload', () => {
     putMedia(ARTICLE)
     putMedia(VIDEO)
-    expect(loadInbox()).toEqual({ video: VIDEO, article: ARTICLE })
+    expect(loadInbox()).toEqual({ video: VIDEO, article: ARTICLE, image: null })
   })
 
   it('reads anything malformed as empty instead of crashing', () => {
@@ -81,13 +84,13 @@ describe('media inbox', () => {
     ]
     for (const raw of cases) {
       localStorage.setItem(INBOX_KEY, raw)
-      expect(loadInbox()).toEqual({ video: null, article: null })
+      expect(loadInbox()).toEqual({ video: null, article: null, image: null })
     }
   })
 
   it('keeps a good slot when only the other one is broken', () => {
     localStorage.setItem(INBOX_KEY, JSON.stringify({ video: VIDEO, article: { kind: 'article' } }))
-    expect(loadInbox()).toEqual({ video: VIDEO, article: null })
+    expect(loadInbox()).toEqual({ video: VIDEO, article: null, image: null })
   })
 
   it('showInWidget fills the slot and opens the matching widget', () => {
@@ -99,6 +102,10 @@ describe('media inbox', () => {
     showInWidget(VIDEO, { open })
     expect(open).toHaveBeenLastCalledWith('video')
     expect(getMedia('video')).toEqual(VIDEO)
+
+    showInWidget(IMAGE, { open })
+    expect(open).toHaveBeenLastCalledWith('reader')
+    expect(getMedia('image')).toEqual(IMAGE)
   })
 
   it('steps down to a smaller size when the desk is full, and keeps the payload either way', () => {

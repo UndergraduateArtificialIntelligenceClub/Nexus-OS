@@ -15,7 +15,7 @@
  * and pushed.
  */
 
-import type { AppInstance, DesktopState } from './desktopStore'
+import type { AppInstance, DesktopState, PageState } from './desktopStore'
 
 export const WORKSPACE_STORAGE_KEY = 'nexus-desktop-v1'
 export const WORKSPACE_SCHEMA_VERSION = 1
@@ -48,11 +48,23 @@ export function defaultCache(): CacheStorage | null {
 
 /** The state as it should be saved: no instances mid-exit, no `exiting` flags. */
 export function toSaved(state: DesktopState): DesktopState {
+  const stripPage = (page: PageState): PageState => ({
+    instances: page.instances
+      .filter((i) => !i.exiting)
+      .map(({ exiting: _, ...rest }): AppInstance => rest),
+    focusedId: page.focusedId,
+  })
   return {
+    pages: Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, stripPage(p)])),
+    activePageId: state.activePageId,
     instances: state.instances
       .filter((i) => !i.exiting)
       .map(({ exiting: _, ...rest }): AppInstance => rest),
     focusedId: state.focusedId,
+    stickyAppIds: state.stickyAppIds,
+    searchResults: state.searchResults,
+    browserSearch: state.browserSearch,
+    searchReader: state.searchReader,
   }
 }
 
@@ -177,6 +189,12 @@ export type RestoreResult =
   /** dispose() ran before the load finished. */
   | 'disposed'
 
+export type SyncStatus =
+  | 'idle' // no backend wired (tests, or storage-only mode)
+  | 'synced' // last change reached SQLite (or launch restored from it)
+  | 'pending' // the user changed the desk; the debounced push has not landed yet
+  | 'offline' // the engine is unreachable; localStorage carries the change
+
 export interface WorkspaceSyncOptions {
   backend: WorkspaceBackend
   /** Validate an untrusted saved session (desktopStore's `sanitizeDesktop`). */
@@ -186,6 +204,8 @@ export interface WorkspaceSyncOptions {
   name?: string
   debounceMs?: number
   now?: () => Date
+  /** Every honest status change, for readouts like the Settings storage row. */
+  onStatus?: (status: SyncStatus) => void
 }
 
 export interface WorkspaceSync {
@@ -216,6 +236,7 @@ export function createWorkspaceSync(store: SyncableStore, options: WorkspaceSync
   const name = options.name ?? DEFAULT_WORKSPACE_NAME
   const debounceMs = options.debounceMs ?? REMOTE_SAVE_DEBOUNCE_MS
   const now = options.now ?? (() => new Date())
+  const report = (status: SyncStatus) => options.onStatus?.(status)
 
   let disposed = false
   /** The user changed the desk since launch; a late restore must not overwrite that. */
@@ -235,9 +256,11 @@ export function createWorkspaceSync(store: SyncableStore, options: WorkspaceSync
     pending = false
     try {
       await backend.persistWorkspace(workspaceId, name, makeEnvelope(store.getState(), now()), persistOptions)
+      report('synced')
     } catch {
       // Engine down or refused: localStorage already has this change. Try again on the next one.
       pending = true
+      report('offline')
     }
   }
 
@@ -245,6 +268,7 @@ export function createWorkspaceSync(store: SyncableStore, options: WorkspaceSync
     if (disposed || applyingRemote) return
     touched = true
     pending = true
+    report('pending')
     clearTimer()
     timer = setTimeout(() => {
       timer = null
@@ -260,6 +284,7 @@ export function createWorkspaceSync(store: SyncableStore, options: WorkspaceSync
       try {
         raw = await backend.loadWorkspace(workspaceId)
       } catch {
+        report('offline')
         return disposed ? 'disposed' : 'offline'
       }
       if (disposed) return 'disposed'
@@ -275,6 +300,7 @@ export function createWorkspaceSync(store: SyncableStore, options: WorkspaceSync
         } finally {
           applyingRemote = false
         }
+        report('synced')
         return 'restored'
       }
       await persist()

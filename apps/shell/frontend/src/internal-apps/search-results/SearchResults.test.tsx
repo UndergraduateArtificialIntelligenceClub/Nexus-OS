@@ -43,7 +43,7 @@ function TestDesk() {
 }
 
 it('opens the shared Browser results and keeps the list visible beside each new reader', async () => {
-  render(<DesktopProvider initial={{ instances: [], focusedId: null }}><TestDesk /></DesktopProvider>)
+  render(<DesktopProvider initial={{ pages: { 'desktop-1': { instances: [], focusedId: null } }, activePageId: 'desktop-1', instances: [], focusedId: null, stickyAppIds: [] }}><TestDesk /></DesktopProvider>)
   fireEvent.click(screen.getByText('Ask agent'))
   const results = within(await screen.findByRole('region', { name: 'Search results window' }))
   expect(results.getByRole('heading', { name: 'desktop layouts' })).toBeVisible()

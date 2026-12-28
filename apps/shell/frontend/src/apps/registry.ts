@@ -17,7 +17,7 @@ import { ToolsApp } from '@/internal-apps/tools/frontend/src/App'
 import { ReaderApp } from '@/internal-apps/reader/frontend/src/App'
 import { VideoApp } from '@/internal-apps/video/frontend/src/App'
 import { WmApp } from '@/internal-apps/wm/frontend/src/App'
-import { SIZE_ORDER, type Size } from '@/wm/layout'
+import { COLS, ROWS, isSize, makeSize, sizeDims, type Size } from '@/wm/layout'
 import type { AppDef } from './types'
 
 export const APPS = {
@@ -37,7 +37,7 @@ export const APPS = {
     sizes: ['1x1', '2x1', '2x2'],
     defaultSize: '2x2',
     aliases: ['clock', 'time', 'watch'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'mvp',
     component: ClockApp,
   },
@@ -67,7 +67,7 @@ export const APPS = {
     sizes: ['2x1', '2x2', '4x2'],
     defaultSize: '2x1',
     aliases: ['terminal', 'term', 'shell', 'console', 'cli'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'mvp',
     component: TerminalApp,
   },
@@ -77,7 +77,7 @@ export const APPS = {
     sizes: ['1x1', '2x1'],
     defaultSize: '1x1',
     aliases: ['monitor', 'system', 'stats', 'cpu', 'memory', 'ram', 'usage'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'mvp',
     component: SystemMonitorApp,
   },
@@ -87,7 +87,7 @@ export const APPS = {
     sizes: ['1x1', '2x1'],
     defaultSize: '1x1',
     aliases: ['timer', 'countdown', 'stopwatch'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'later',
     component: TimerApp,
   },
@@ -149,7 +149,7 @@ export const APPS = {
     sizes: ['2x1', '2x2'],
     defaultSize: '2x2',
     aliases: ['windows', 'wm', 'window manager', 'layout', 'arrange', 'desk'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'mvp',
     component: WmApp,
   },
@@ -159,7 +159,7 @@ export const APPS = {
     sizes: ['1x1', '2x1'],
     defaultSize: '1x1',
     aliases: ['settings', 'preferences', 'config', 'theme'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'mvp',
     component: SettingsApp,
   },
@@ -169,7 +169,7 @@ export const APPS = {
     sizes: ['1x1', '2x1'],
     defaultSize: '1x1',
     aliases: ['calculator', 'calc', 'math'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'later',
     component: CalcApp,
   },
@@ -179,7 +179,7 @@ export const APPS = {
     sizes: ['1x1', '2x1', '2x2'],
     defaultSize: '2x2',
     aliases: ['calendar', 'month', 'schedule', 'dates'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'later',
     component: CalendarApp,
   },
@@ -189,7 +189,7 @@ export const APPS = {
     sizes: ['2x1', '2x2', '4x2'],
     defaultSize: '2x2',
     aliases: ['tools', 'tool manager', 'permissions', 'approvals'],
-    fullscreen: false,
+    fullscreen: true,
     phase: 'mvp',
     component: ToolsApp,
   },
@@ -205,14 +205,25 @@ export function getApp(id: AppId): AppDef {
   return APPS[id]
 }
 
-/** The supported size closest to the one asked for (ties go to the larger one). */
+export function minDims(id: AppId): { w: number; h: number } {
+  const def = getApp(id) as AppDef
+  return def.minSize ?? { w: 1, h: 1 }
+}
+
+/** True when `size` fits the active grid and meets this app's minimum dimensions. */
+export function allowsSize(id: AppId, size: Size): boolean {
+  if (!isSize(size)) return false
+  const { w, h } = sizeDims(size)
+  const min = minDims(id)
+  return w >= min.w && h >= min.h && w <= COLS && h <= ROWS
+}
+
+/** Clamp a requested WxH size into the valid bounds for `id` on the current grid. */
 export function nearestSize(id: AppId, wanted: Size): Size {
-  const { sizes } = getApp(id)
-  if (sizes.includes(wanted)) return wanted
-  const target = SIZE_ORDER.indexOf(wanted)
-  return [...sizes].sort(
-    (a, b) =>
-      Math.abs(SIZE_ORDER.indexOf(a) - target) - Math.abs(SIZE_ORDER.indexOf(b) - target) ||
-      SIZE_ORDER.indexOf(b) - SIZE_ORDER.indexOf(a),
-  )[0]
+  const { w, h } = sizeDims(wanted)
+  const min = minDims(id)
+  return makeSize(
+    Math.min(COLS, Math.max(min.w, w)),
+    Math.min(ROWS, Math.max(min.h, h)),
+  )
 }

@@ -1,3 +1,32 @@
+/* Terminal: a controlled diagnostic console. The block fills its card and
+   scrolls once a live feed grows it; fullscreen centers it on the stage. */
+
+.w-term {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.w-term-out {
+  min-height: 100%;
+}
+
+.w-term-key {
+  color: var(--muted);
+}
+
 .w-term-prompt {
   color: var(--accent);
+}
+
+.w-term[data-view='full'] {
+  display: flex;
+  align-items: center;
+}
+
+.w-term[data-view='full'] .w-term-out {
+  width: 100%;
+  font-size: var(--fs-body);
+  line-height: 2;
 }

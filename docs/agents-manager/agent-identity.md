@@ -25,6 +25,12 @@ Each `/api/v1` run produces:
 A run that continues after a clarify answer keeps the same `run_id`, so new
 task agents from the follow-up request still have the same `owner_run_id`.
 
+Scheduled duties (#59) add one standing row per duty: `agent_id`
+`duty:<duty_id>`, `role` `duty`, `label` the duty's name. It belongs to no
+session and no single run: `owner_run_id` is its latest run (`null` before the
+first), and the row carries a `duty` object (schedule, next run, missed-run
+policy, last run). Statuses and words: [duties-and-actions.md](../automations/duties-and-actions.md) §3.
+
 ## Shape
 
 Sent as `agent.updated` data and returned by `GET /api/v1/agents`:
@@ -49,9 +55,10 @@ Sent as `agent.updated` data and returned by `GET /api/v1/agents`:
 | `label` | Short display name |
 | `status` | `idle`, `running`, `waiting`, `done`, `error` |
 | `since` | When the **current status** began. Elapsed time = now − `since` |
-| `owner_run_id` | The run the agent works for. Every agent belongs to exactly one run |
+| `owner_run_id` | The run the agent works for. Every run agent belongs to exactly one run; a duty row points at its latest run, or `null` |
 | `last_activity` | Short text (max 200 chars): what it is doing now, or how it ended |
 | `updated_at` | Last change of status or activity |
+| `duty` | Duty rows only (#59): `{duty_id, schedule, missed_run, next_run_at, last_run_at}` |
 
 ## Statuses
 
@@ -115,16 +122,19 @@ reason instead of looking alive:
 ## Events and catch-up
 
 - Every change publishes `agent.updated` to the run's session socket, with
-  `run_id` = `owner_run_id`. An agent's first event is its creation.
+  `run_id` = `owner_run_id`. An agent's first event is its creation. Duty rows
+  belong to no session: their events go to every open socket.
 - `GET /api/v1/agents?session_id={uuid}` returns `{"agents": [...]}` in
-  creation order. Without `session_id` it returns all sessions. Use it on
-  connect and after a reconnect; events are dropped while no socket is open.
+  creation order, duty rows included. Without `session_id` it returns all
+  sessions. Use it on connect and after a reconnect; events are dropped while
+  no socket is open.
 
 ## Limits and decisions
 
 - **In memory.** The roster lives in the API process and keeps the agents of
   the runs `RunManager` keeps (last 200 finished runs). It is empty after a
-  restart; tasks, approvals and receipts stay durable in SQLite.
+  restart, except duty rows, which come back from their scheduler jobs;
+  tasks, approvals and receipts stay durable in SQLite.
 - **Only `/api/v1` runs.** Requests through the legacy `POST /agent/requests`
   route have no run and do not appear.
 - **Cancelled is `done`.** The status set has no `cancelled`; a cancelled

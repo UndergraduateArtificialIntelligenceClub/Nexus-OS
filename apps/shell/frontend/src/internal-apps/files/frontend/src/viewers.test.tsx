@@ -22,9 +22,8 @@ const file = (name: string, extra: Partial<FileEntry> = {}): FileEntry => ({
 function fakeSource(overrides: Partial<FileSource> = {}): FileSource {
   return {
     kind: 'fixture',
-    rootLabel: 'fixture',
+    roots: () => [{ id: 'home', label: '~ (Home)', home: async () => 'fx://home' }],
     canOpen: false,
-    home: async () => 'fx://home',
     readDir: async () => [],
     readText: async () => 'text body',
     assetUrl: (path) => `asset:${path}`,

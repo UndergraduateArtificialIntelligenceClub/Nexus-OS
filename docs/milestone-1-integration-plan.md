@@ -331,6 +331,24 @@ To close Milestone 1 and achieve full end-to-end MVP functionality, work must be
 
 ### Phase 3: Settings & System Diagnostics Upgrade
 
+> **Status (Dec 2026): implemented.**
+> - Settings reads and writes the engine's real configuration via `GET/PUT /api/v1/settings`
+>   (`api/settings.py`): model provider/name/base URL/API key, retrieval mode + search
+>   provider + bearer token, artifact root, and policy knobs. Changes apply live (service
+>   rebuild over the shared browser runtime; model client swap; approved-roots swap) and
+>   persist in the `engine_settings` table across restarts. Secrets are write-only; the
+>   view reports presence flags.
+> - Appearance gained a reduced-motion override (`system`/`reduced`/`full`, `nexus-motion`),
+>   honored by `useReducedMotion` through the theme context.
+> - Desk & Storage shows open widgets, app-storage usage (`estimateUsage`), the workspace
+>   sync status (`wm/syncStatus.ts`, reported by `createWorkspaceSync`), and the shared
+>   folder (typed path, or the native picker via `@tauri-apps/plugin-dialog` +
+>   `grant_folder_access`, which widens the fs scope to exactly that directory).
+> - Telemetry is **Option A (native Rust)**: the `system_diagnostics` Tauri command
+>   (`src-tauri/src/commands/system.rs`, `sysinfo` crate) returns real CPU/memory
+>   percentages (GPU honestly null), and `useReadings()` polls it every 2 s while the
+>   monitor is not minimized.
+
 **Goal:** Expand Settings into an honest control pane and feed real telemetry to System Monitor.
 
 1. **Upgrade Settings Subsystem:**
@@ -348,6 +366,21 @@ To close Milestone 1 and achieve full end-to-end MVP functionality, work must be
 ---
 
 ### Phase 4: Files & Notes Storage Realignment (Issues #31, #60)
+
+> **Status (Dec 2026): implemented.**
+> - `FileSource` exposes **two roots** in the breadcrumb bar: `~ (Home)` (the host
+>   filesystem) and `⬡ (Nexus Artifacts)` — the engine's artifact root as reported by
+>   `GET /api/v1/settings`, falling back to `~/.nexus/artifacts` when the engine is
+>   offline. Root chips switch locations; the fixture source ships both trees so the
+>   browser and tests exercise the same seam.
+> - `KeyValueStorage` gained `list(prefix)` and nested keys (`notes/scratchpad`,
+>   `notes/meeting`) across all three backends, with traversal guards; the Tauri
+>   backend creates nested folders on write.
+> - Notes is now a multi-document notebook: named documents under `notes/<name>`,
+>   switchable from the compact title header's popover (list / new / delete), with
+>   the legacy single-note formats (`notes`, `nexus-notes`) adopted into
+>   `notes/scratchpad` on first run. Pending saves land on the document they
+>   belong to when switching or closing.
 
 **Goal:** Transform Notes and Files into interconnected workspace tools.
 
@@ -383,6 +416,22 @@ To close Milestone 1 and achieve full end-to-end MVP functionality, work must be
 ---
 
 ### Phase 6: Multi-Widget Layout Sign-Off & Verification (Issue #32)
+
+> **Status (Dec 2026): implemented, plus two user-facing upgrades.**
+> - **Every app is fullscreenable** (all 16 registry entries `fullscreen: true`). Each
+>   app renders a real fullscreen layout rather than a stretched widget: clock/calc/
+>   timer/calendar/monitor get ambient-scale treatments (`clamp()`d type, stretched
+>   grids, capped keypads), wm/tools gain multi-column full views, terminal centers and
+>   scales, settings always shows its full sections, and the media apps already mapped
+>   `mode` into their densities.
+> - **Grid density setting** (Settings → desk & storage → grid): `roomy (6×4)` — the
+>   milestone contract, bigger widgets — `cozy (8×5)`, `dense (10×6)` — more, smaller
+>   widgets. The layout engine's `COLS`/`ROWS` are live bindings driven by the setting
+>   (persisted as `nexus-grid`); a density change re-fits the geometry and re-packs the
+>   desk, and `sanitizeDesktop` already re-packs saved desks whose grid no longer fits.
+> - **Edge-to-edge grid**: `MAX_SCALE` (1.35 → 1.8) and `MAX_CELL_STRETCH` (1.5 → 2.6)
+>   raised so the board fills the stage on large/ultrawide windows instead of leaving
+>   bands of margin on every side.
 
 **Goal:** Ensure grid stability, responsive packing, and zero-regression compliance across all widget sizes.
 

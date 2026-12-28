@@ -73,6 +73,7 @@ class Source(str, Enum):
     voice = "voice"
     text = "text"
     ui = "ui"
+    schedule = "schedule"  # a scheduled duty came due (#59)
 
 
 class InterruptKind(str, Enum):
@@ -84,6 +85,8 @@ class UiAction(str, Enum):
     """``ui.command`` actions (agent-langgraph diagram, FIXED VALUES)."""
 
     open_app = "open_app"
+    tidy = "tidy"
+    fullscreen = "fullscreen"
     close_app = "close_app"
     focus = "focus"
     move = "move"

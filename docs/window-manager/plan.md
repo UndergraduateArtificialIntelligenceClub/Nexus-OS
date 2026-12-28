@@ -11,7 +11,7 @@
 | Layer | Path | Role |
 |-------|------|------|
 | Store | [`apps/shell/frontend/src/wm/desktopStore.tsx`](../../apps/shell/frontend/src/wm/desktopStore.tsx) | `AppInstance[]` on the grid; modes `widget` / `fullscreen` / `minimized`; `localStorage` key `nexus-desktop-v1` |
-| Layout math | [`apps/shell/frontend/src/wm/layout.ts`](../../apps/shell/frontend/src/wm/layout.ts) | Pure `fits` / `findSlot` / `pack` for a fixed 6×4 cell grid |
+| Layout math | [`apps/shell/frontend/src/wm/layout.ts`](../../apps/shell/frontend/src/wm/layout.ts) | Pure `fits` / `findSlot` / `pack` for a fixed 6×4 cell grid. Instances may now be any `WxH` within the grid (clamped to each app's `minSize`); the five named presets (`1x1`, `2x1`, `1x2`, `2x2`, `4x2`) remain as layout buckets, and `sizeBucket` maps arbitrary spans to the closest one. |
 | Shell surface | [`apps/shell/frontend/src/shell/WidgetGrid.tsx`](../../apps/shell/frontend/src/shell/WidgetGrid.tsx) | Renders widget cells |
 | Instance host | [`apps/shell/frontend/src/shell/InstanceHost.tsx`](../../apps/shell/frontend/src/shell/InstanceHost.tsx) | Stable detached nodes claimed by grid / fullscreen / keep-alive |
 | WM widget | [`apps/shell/frontend/src/internal-apps/wm`](../../apps/shell/frontend/src/internal-apps/wm) | Live desk/list UI (`apps/registry.ts` → `wm`) |

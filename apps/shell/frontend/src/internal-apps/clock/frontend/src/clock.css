@@ -51,12 +51,42 @@
 .nexus-clock--large .nexus-clock-time { font-size: 22px; }
 .nexus-clock--large .nexus-clock-face { gap: 8px; }
 
-/* Analog face (large only) */
+/* Fullscreen: an ambient clock — giant fluid time beside a big analog face. */
+.nexus-clock--full {
+  gap: var(--s-lg);
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.nexus-clock--full .nexus-clock-face {
+  flex-direction: column;
+  gap: var(--s-md);
+  height: 100%;
+  justify-content: center;
+}
+
+.nexus-clock--full .nexus-clock-time {
+  font-size: clamp(96px, 18vmin, 240px);
+  line-height: 1;
+}
+
+.nexus-clock--full .nexus-clock-date {
+  font-size: clamp(16px, 2.6vmin, 28px);
+}
+
+/* Analog face (large and full) */
 .nexus-clock-analog {
   flex: 1;
   min-height: 0;
   width: 100%;
   max-width: 220px;
+}
+
+.nexus-clock--full .nexus-clock-analog {
+  max-width: min(52vmin, 460px);
+  flex: 0 1 auto;
+  align-self: center;
 }
 
 .nexus-clock-dial {

@@ -10,12 +10,19 @@
     POST /api/v1/agents/{agent_id}/cancel      perform them (cancel completes the
     POST /api/v1/agents/{agent_id}/retry       in-flight call first, then stops;
     POST /api/v1/agents/{agent_id}/run_now    404 for unknown agents)
+    GET  /api/v1/duties                        scheduled duties (#59)
+    POST /api/v1/duties                        add a duty           -> 201
+    PATCH /api/v1/duties/{duty_id}             change its schedule / missed-run policy
+    DELETE /api/v1/duties/{duty_id}            remove a duty
     GET  /api/v1/tools                         registered tools + scope, policy, last use
     PATCH /api/v1/tools/{tool_id}              require approval for a tool (tighten-only)
+    GET  /api/v1/settings                      effective engine settings (secrets as flags)
+    PUT  /api/v1/settings                      apply + persist settings changes (live)
     PUT  /api/v1/workspaces/{workspace_id}     persist_workspace: save a shell layout
     GET  /api/v1/workspaces/{workspace_id}     load a saved shell layout (restore on launch)
     GET  /api/v1/health
     WS   /api/v1/ws?session_id={uuid}          events, agent.updated, ui.command(.ack), wm.state
+    POST /api/v1/voice/tts                     synthesize speech (Piper / edge-tts)
 
 Errors always use ``{"error": {"code", "message", "details"}}``.
 """
@@ -40,12 +47,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from agent.core import CoreEngine
 from api.agents import AgentRoster
 from api.commands import AgentCommands, AgentNotFound
+from api.duties import CreateDutyBody, DutyNotFound, DutyService, UpdateDutyBody
+from api.settings import SettingsError, UpdateSettingsBody, apply_persisted_engine_settings, get_settings, provider_catalog, provider_models, update_settings
 from api.tools import PatchToolBody, list_tool_views, set_require_approval
 from api.events import CLIENT_EVENTS, EventType, Source, WsEnvelope, api_error
 from api.hub import SessionHub
 from api.runs import RunConflict, RunManager, RunNotFound
 from api.ui_bridge import UiCommandBridge
+from api.voice import create_tts_routes
 from config.engine_settings import EngineSettings, load_settings
+from scheduler import Scheduler
+from voice.tts import TtsProvider, build_tts
 
 PREFIX = "/api/v1"
 
@@ -59,6 +71,9 @@ class ApiRuntime:
     runs: RunManager
     roster: AgentRoster
     commands: AgentCommands
+    tts: TtsProvider
+    scheduler: Scheduler
+    duties: DutyService
 
     @classmethod
     def build(cls, settings: Optional[EngineSettings] = None) -> "ApiRuntime":
@@ -66,13 +81,33 @@ class ApiRuntime:
         hub = SessionHub()
         bridge = UiCommandBridge(hub, ack_timeout_seconds=settings.ui_ack_timeout_seconds)
         engine = CoreEngine(settings, desktop_bridge=bridge)
-        roster = AgentRoster(hub)
+        # The user's stored settings choices outrank env defaults on every boot.
+        apply_persisted_engine_settings(engine)
+        roster = AgentRoster(hub, engine.repos)
+        engine.gateway.set_artifact_observer(roster.artifacts_changed)
         engine.worker.add_listener(roster.on_worker)
         runs = RunManager(engine, hub, roster)
-        return cls(engine=engine, hub=hub, runs=runs, roster=roster,
-                   commands=AgentCommands(engine, hub, roster, runs))
+        # One engine-side scheduler (#59); duties are its first consumer.
+        scheduler = Scheduler(engine.repos)
+        duties = DutyService(scheduler, roster, runs)
+        return cls(
+            engine=engine,
+            hub=hub,
+            runs=runs,
+            roster=roster,
+            commands=AgentCommands(engine, hub, roster, runs, duties),
+            tts=build_tts(settings),
+            scheduler=scheduler,
+            duties=duties,
+        )
+
+    async def start(self) -> None:
+        """Background work that needs the event loop: the scheduler catches
+        up on missed slots, then keeps time."""
+        await self.scheduler.start()
 
     async def aclose(self) -> None:
+        await self.scheduler.stop()
         await self.engine.aclose()
 
 
@@ -194,6 +229,43 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
             return _error(400, "INVALID_INPUT", "session_id must be a UUID")
         return {"agents": get_runtime().roster.list(session_id)}
 
+    @router.get("/agent-policies")
+    async def list_agent_policies() -> dict[str, Any]:
+        return {"policies": get_runtime().engine.repos.agent_tool_policies.get_all()}
+
+    @router.put("/agent-policies/{agent_role}")
+    async def put_agent_policy(agent_role: str, body: dict[str, Any]):
+        if not agent_role or len(agent_role) > 64:
+            return _error(400, "INVALID_INPUT", "agent_role must be 1-64 chars")
+        denied_tools = body.get("denied_tools")
+        denied_groups = body.get("denied_capability_groups")
+        if denied_tools is not None and not (isinstance(denied_tools, list) and all(isinstance(x, str) for x in denied_tools)):
+            return _error(400, "INVALID_INPUT", "denied_tools must be a list of strings")
+        if denied_groups is not None and not (isinstance(denied_groups, list) and all(isinstance(x, str) for x in denied_groups)):
+            return _error(400, "INVALID_INPUT", "denied_capability_groups must be a list of strings")
+        denied_arguments = body.get("denied_arguments")
+        if denied_arguments is not None:
+            if not isinstance(denied_arguments, list):
+                return _error(400, "INVALID_INPUT", "denied_arguments must be a list of rules")
+            for rule in denied_arguments:
+                if not isinstance(rule, dict) or not isinstance(rule.get("field"), str) or not rule["field"]:
+                    return _error(400, "INVALID_INPUT", "each denied_arguments rule needs a field")
+                if not any(key in rule for key in ("equals", "prefix", "contains")):
+                    return _error(400, "INVALID_INPUT", "each denied_arguments rule needs equals, prefix, or contains")
+        runtime = get_runtime()
+        saved = runtime.engine.repos.agent_tool_policies.set(
+            agent_role,
+            denied_tools=denied_tools,
+            denied_capability_groups=denied_groups,
+            denied_arguments=denied_arguments,
+        )
+        runtime.engine.repos.audit.append(
+            "agent_policy_changed", None, None,
+            {"agent_role": agent_role, "policy": saved},
+        )
+        runtime.roster.publish_policies()
+        return {"role": agent_role, "policy": saved}
+
     # -- Roster verbs (#57): the per-agent command surface. ----------------
 
     async def _agent_verb(verb: str, agent_id: str, perform):
@@ -231,6 +303,35 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
     async def run_now_agent(agent_id: str):
         return await _agent_verb("run_now", agent_id, get_runtime().commands.run_now)
 
+    # -- Scheduled duties (#59): standing roster rows on the engine scheduler.
+
+    @router.get("/duties")
+    async def list_duties() -> dict[str, Any]:
+        return {"duties": get_runtime().duties.list()}
+
+    @router.post("/duties", status_code=201)
+    async def create_duty(body: CreateDutyBody):
+        try:
+            return {"duty": get_runtime().duties.create(body)}
+        except ValueError as error:
+            return _error(400, "INVALID_INPUT", str(error))
+
+    @router.patch("/duties/{duty_id}")
+    async def update_duty(duty_id: str, body: UpdateDutyBody):
+        try:
+            return {"duty": get_runtime().duties.update(duty_id, body)}
+        except DutyNotFound:
+            return _error(404, "NOT_FOUND", f"duty {duty_id} does not exist")
+        except ValueError as error:
+            return _error(400, "INVALID_INPUT", str(error))
+
+    @router.delete("/duties/{duty_id}")
+    async def delete_duty(duty_id: str):
+        try:
+            return {"duty": get_runtime().duties.remove(duty_id)}
+        except DutyNotFound:
+            return _error(404, "NOT_FOUND", f"duty {duty_id} does not exist")
+
     @router.get("/tools")
     async def list_tools() -> dict[str, Any]:
         return {"tools": list_tool_views(get_runtime().engine)}
@@ -241,6 +342,30 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
         if view is None:
             return _error(404, "TOOL_UNAVAILABLE", f"tool {tool_id} is not registered")
         return {"tool": view}
+
+    # -- Settings (the shell's Settings app; real values, live swaps). ------
+
+    @router.get("/settings")
+    async def read_settings(request: Request) -> dict[str, Any]:
+        return {"settings": get_settings(get_runtime().engine, request.app.state)}
+
+    @router.put("/settings")
+    async def put_settings(request: Request, body: UpdateSettingsBody):
+        try:
+            view = update_settings(get_runtime().engine, request.app.state, body)
+        except SettingsError as error:
+            return _error(error.status, error.code, error.message)
+        return {"settings": view}
+
+    @router.get("/providers")
+    async def list_providers() -> dict[str, Any]:
+        return {"providers": provider_catalog()}
+
+    @router.get("/providers/models")
+    async def list_provider_models(provider: Optional[str] = None, base_url: Optional[str] = None) -> dict[str, Any]:
+        engine = get_runtime().engine
+        models = await asyncio.to_thread(provider_models, engine, provider, base_url)
+        return {"provider": provider or engine.settings.model_provider, "models": models}
 
     @router.put("/workspaces/{workspace_id}")
     async def persist_workspace(workspace_id: str, body: PersistWorkspaceBody):
@@ -268,6 +393,8 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
             return _error(500, "STORAGE_CORRUPT", f"workspace {workspace_id} layout is not valid JSON")
         return {"workspace_id": row["id"], "name": row["name"], "layout": layout,
                 "created_at": row["created_at"]}
+
+    router.include_router(create_tts_routes(lambda: get_runtime().tts))
 
     @router.websocket("/ws")
     async def session_socket(websocket: WebSocket, session_id: str = "") -> None:

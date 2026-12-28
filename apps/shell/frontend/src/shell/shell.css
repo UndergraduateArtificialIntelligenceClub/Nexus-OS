@@ -122,6 +122,20 @@
   background: var(--accent-soft);
   opacity: 0.6;
   pointer-events: none;
+  display: grid;
+  place-items: end;
+  padding: 6px 8px;
+  box-sizing: border-box;
+}
+
+.nx-drop-label {
+  padding: 2px 6px;
+  border-radius: var(--radius-key);
+  background: var(--surface);
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  font: 600 var(--fs-micro)/1.2 var(--mono);
+  opacity: 1;
 }
 
 .nx-drop[data-kind='swap'] {
@@ -183,6 +197,8 @@
   height: 100%;
   border-radius: var(--radius);
   outline: none;
+  container-type: size;
+  container-name: widget;
 }
 
 /* Spotlight or the dock handed focus to an app with no controls of its own. */

@@ -1,18 +1,27 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppProps } from '@/apps/types'
+import { Popover } from '@/ui'
 import { defaultStorage, type KeyValueStorage } from '@/storage'
 import './notes.css'
 
-// The notes widget: one plain-text note, written through the storage seam so it
-// survives a relaunch. Tauri keeps it as a file under AppData; the browser
-// fallback keeps it in localStorage. Saves are debounced, and the footer says
-// exactly what happened.
+// The notes widget: many named plain-text notes, written through the storage
+// seam so they survive a relaunch. Documents live under `notes/<name>` keys —
+// Tauri keeps each as a file under AppData, the browser fallback keeps them in
+// localStorage. The compact title header switches documents; saves are
+// debounced and the footer says exactly what happened.
 
-const KEY = 'notes'
+const PREFIX = 'notes/'
+const DEFAULT_DOC = `${PREFIX}scratchpad`
+const LEGACY_SINGLE_KEY = 'notes'
 const LEGACY_KEY = 'nexus-notes'
 const SAVE_DELAY = 500
 
 type SaveState = 'loading' | 'saved' | 'saving' | 'error'
+
+/** `notes/meeting` → `meeting` — names in the header never carry the prefix. */
+export function docName(key: string): string {
+  return key.startsWith(PREFIX) ? key.slice(PREFIX.length) : key
+}
 
 export function NotesApp(props: AppProps) {
   const [storage] = useState(defaultStorage)
@@ -25,69 +34,93 @@ export interface NotesProps extends AppProps {
   saveDelay?: number
 }
 
-export function Notes({ size, storage, saveDelay = SAVE_DELAY }: NotesProps) {
+export function Notes({ size, mode, storage, saveDelay = SAVE_DELAY }: NotesProps) {
+  const [docs, setDocs] = useState<string[]>([DEFAULT_DOC])
+  const [active, setActive] = useState(DEFAULT_DOC)
   const [text, setText] = useState('')
   const [state, setState] = useState<SaveState>('loading')
   const latest = useRef('')
-  const timer = useRef<number | null>(null)
   const dirty = useRef(false)
+  const timer = useRef<number | null>(null)
   const mounted = useRef(true)
   const seq = useRef(0)
+  /** The document a pending debounced save belongs to. */
+  const pendingDoc = useRef(DEFAULT_DOC)
 
-  // Load the stored note; on the first run, adopt the old localStorage note.
-  useEffect(() => {
-    let alive = true
-    const load = async () => {
+  const flush = useCallback(() => {
+    if (timer.current !== null) {
+      window.clearTimeout(timer.current)
+      timer.current = null
+      if (dirty.current) void storage.write(pendingDoc.current, latest.current).catch(() => {})
+      dirty.current = false
+    }
+  }, [storage])
+
+  const loadDoc = useCallback(
+    async (key: string) => {
+      const id = ++seq.current
+      // A pending save belonged to the outgoing document; flush it before the
+      // switch and drop the dirty flag, so nothing typed into the old text
+      // leaks into this one (the textarea is disabled while loading anyway).
+      if (timer.current !== null) {
+        window.clearTimeout(timer.current)
+        timer.current = null
+      }
+      dirty.current = false
+      setState('loading')
       try {
-        const saved = await storage.read(KEY)
-        if (!alive) return
-        if (saved !== null) {
-          latest.current = saved
-          setText(saved)
-          setState('saved')
-          return
-        }
-
-        const legacy = readLegacy()
-        if (legacy !== null) {
-          latest.current = legacy
-          setText(legacy)
-          await storage.write(KEY, legacy)
-          if (!alive) return
-          clearLegacy()
-          setState('saved')
-          return
-        }
-
+        const saved = await storage.read(key)
+        if (!mounted.current || id !== seq.current) return
+        latest.current = saved ?? ''
+        setText(latest.current)
         setState('saved')
+      } catch {
+        if (mounted.current && id === seq.current) setState('error')
+      }
+    },
+    [storage],
+  )
+
+  // First run: list the documents; with none, adopt the single-note formats
+  // from earlier versions so nobody's text is left behind.
+  useEffect(() => {
+    mounted.current = true
+    let alive = true
+    const bootstrap = async () => {
+      try {
+        let keys = await storage.list(PREFIX)
+        if (keys.length === 0) {
+          const adopted = (await storage.read(LEGACY_SINGLE_KEY)) ?? readLegacy()
+          const seed = adopted ?? ''
+          await storage.write(DEFAULT_DOC, seed)
+          if (adopted !== null) {
+            await storage.remove(LEGACY_SINGLE_KEY)
+            clearLegacy()
+          }
+          keys = [DEFAULT_DOC]
+        }
+        if (!alive) return
+        setDocs(keys)
+        setActive((current) => (keys.includes(current) ? current : keys[0]))
+        await loadDoc(keys.includes(active) ? active : keys[0])
       } catch {
         if (alive) setState('error')
       }
     }
-    void load()
+    void bootstrap()
     return () => {
       alive = false
-    }
-  }, [storage])
-
-  // A pending debounce must still land when the widget closes.
-  useEffect(() => {
-    mounted.current = true
-    return () => {
       mounted.current = false
-      if (timer.current !== null) {
-        window.clearTimeout(timer.current)
-        timer.current = null
-        if (dirty.current) void storage.write(KEY, latest.current).catch(() => {})
-      }
+      flush()
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storage])
 
-  const save = (value: string) => {
+  const save = (key: string, value: string) => {
     const id = ++seq.current
     dirty.current = false
     storage
-      .write(KEY, value)
+      .write(key, value)
       .then(() => {
         if (mounted.current && id === seq.current && !dirty.current) setState('saved')
       })
@@ -99,13 +132,57 @@ export function Notes({ size, storage, saveDelay = SAVE_DELAY }: NotesProps) {
   const change = (value: string) => {
     latest.current = value
     dirty.current = true
+    pendingDoc.current = active
     setText(value)
     setState('saving')
     if (timer.current !== null) window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
       timer.current = null
-      save(latest.current)
+      save(pendingDoc.current, latest.current)
     }, saveDelay)
+  }
+
+  const switchDoc = async (key: string) => {
+    if (key === active) return
+    flush() // a pending save must land on the document it belongs to
+    setActive(key)
+    await loadDoc(key)
+  }
+
+  const refreshDocs = useCallback(async () => {
+    const keys = await storage.list(PREFIX)
+    setDocs(keys.length ? keys : [DEFAULT_DOC])
+    return keys
+  }, [storage])
+
+  const newDoc = async () => {
+    flush()
+    const existing = new Set(await storage.list(PREFIX))
+    let key = `${PREFIX}untitled`
+    for (let n = 2; existing.has(key); n++) key = `${PREFIX}untitled-${n}`
+    try {
+      await storage.write(key, '')
+      setDocs(await refreshDocs())
+      setActive(key)
+      await loadDoc(key)
+    } catch {
+      setState('error')
+    }
+  }
+
+  const deleteDoc = async () => {
+    flush()
+    try {
+      await storage.remove(active)
+      const keys = await refreshDocs()
+      const next = keys[0] ?? DEFAULT_DOC
+      if (!keys.length) await storage.write(DEFAULT_DOC, '')
+      setDocs(keys.length ? keys : [DEFAULT_DOC])
+      setActive(next)
+      await loadDoc(next)
+    } catch {
+      setState('error')
+    }
   }
 
   const words = text.trim() ? text.trim().split(/\s+/).length : 0
@@ -113,12 +190,79 @@ export function Notes({ size, storage, saveDelay = SAVE_DELAY }: NotesProps) {
     state === 'loading' ? 'loading…' : state === 'saving' ? 'saving…' : state === 'error' ? "couldn't save" : 'saved'
 
   return (
-    <div className="w-notes" data-size={size}>
+    <div className="w-notes" data-size={size} data-mode={mode === 'fullscreen' ? 'full' : undefined}>
+      <header className="w-notes-head">
+        <Popover
+          label="notes documents"
+          align="start"
+          panelClassName="w-notes-docs"
+          trigger={(props) => (
+            <button
+              type="button"
+              className="w-notes-doc"
+              aria-label={`current note: ${docName(active)}`}
+              title="switch note"
+              {...props}
+            >
+              <span aria-hidden="true" className="w-notes-doc-mark">
+                ▾
+              </span>
+              {docName(active)}
+            </button>
+          )}
+        >
+          {(close) => (
+            <div className="w-notes-docs-body">
+              <ul className="w-notes-docs-list" aria-label="notes">
+                {docs.map((key) => (
+                  <li key={key}>
+                    <button
+                      type="button"
+                      className="w-notes-docs-row"
+                      data-sel={key === active || undefined}
+                      onClick={() => {
+                        close()
+                        void switchDoc(key)
+                      }}
+                    >
+                      {docName(key)}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="w-notes-docs-actions">
+                <button
+                  type="button"
+                  className="w-notes-docs-action"
+                  onClick={() => {
+                    close()
+                    void newDoc()
+                  }}
+                >
+                  + new note
+                </button>
+                <button
+                  type="button"
+                  className="w-notes-docs-action"
+                  data-danger
+                  onClick={() => {
+                    close()
+                    void deleteDoc()
+                  }}
+                >
+                  x delete this note
+                </button>
+              </div>
+            </div>
+          )}
+        </Popover>
+      </header>
       <textarea
         className="w-notes-input"
         aria-label="Notes"
         placeholder="write something…"
         value={text}
+        disabled={state === 'loading'}
         onChange={(e) => change(e.target.value)}
       />
       <footer className="w-notes-foot">

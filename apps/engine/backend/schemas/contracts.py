@@ -340,6 +340,10 @@ class TaskPacket(_Strict):
     scope: TaskScope = Field(default_factory=TaskScope)
     idempotency_key: str = Field(min_length=1)
     attempt: int = Field(default=0, ge=0)
+    # Task-queue priority (issue #39): 1..9, higher dispatches first among
+    # ready tasks. Dependencies still gate dispatch; priority only orders
+    # tasks that are ready at the same time.
+    priority: int = Field(default=5, ge=1, le=9)
 
 
 # ---------------------------------------------------------------------------

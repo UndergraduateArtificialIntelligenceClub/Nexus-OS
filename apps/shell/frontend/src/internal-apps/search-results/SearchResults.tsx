@@ -1,7 +1,7 @@
 import type { SearchResult } from '@/types/search'
-import { MediaStates, SourceBadge } from '@/ui'
+import { MediaStates, Micro, formatTime } from '@/ui'
 import { previewUrl, type ResultSet } from './fixtures'
-import './results.css'
+import { SearchHit } from './SearchHit'
 
 export type SearchView =
   | { status: 'ready'; data: ResultSet }
@@ -18,7 +18,7 @@ export function SearchResults({ view, onRead, compact }: Props) {
   const { query, results } = view.data
   if (!results.length) return <MediaStates state="empty" emptyHint={`No results for “${query}”`} />
   return <div className="nx-search-results" data-compact={compact || undefined}>
-    <header><h2>{query}</h2><span>{results.length} {results.length === 1 ? 'result' : 'results'}</span></header>
+    <header><h2>{query}</h2><Micro>{results.length} {results.length === 1 ? 'result' : 'results'}</Micro></header>
     {(['web', 'image', 'video'] as const).map(kind => {
       const hits = results.filter(hit => hit.kind === kind)
       if (!hits.length) return null
@@ -26,14 +26,14 @@ export function SearchResults({ view, onRead, compact }: Props) {
       return <section key={kind} aria-label={label}>
         <h3>{label}</h3>
         <ul className={`nx-search-${kind}`}>{hits.map(hit => <li key={hit.id}>
-          <button type="button" onClick={() => onRead(hit)}>
-            {hit.kind === 'image' && <img src={previewUrl(hit.thumbnail_url)} alt={hit.alt_text ?? ''} />}
-            {hit.kind === 'video' && hit.thumbnail_url && <img src={previewUrl(hit.thumbnail_url)} alt="" />}
-            <strong>{hit.title}</strong>
-            {hit.kind === 'web' && hit.snippet && !compact && <p>{hit.snippet}</p>}
-            <SourceBadge source={hit.source_name} />
-            {hit.kind === 'video' && hit.duration_seconds != null && <small>{Math.floor(hit.duration_seconds / 60)}:{String(hit.duration_seconds % 60).padStart(2, '0')}</small>}
-          </button>
+          <SearchHit title={hit.title} url={hit.url} source={hit.source_name}
+            snippet={hit.kind === 'web' && !compact ? hit.snippet : undefined}
+            duration={hit.kind === 'video' && hit.duration_seconds != null ? formatTime(hit.duration_seconds) : undefined}
+            preview={hit.kind !== 'web' && hit.thumbnail_url && (
+              <img src={previewUrl(hit.thumbnail_url)} alt={hit.kind === 'image' ? hit.alt_text ?? '' : ''} />
+            )}
+            onOpen={() => onRead(hit)}
+          />
         </li>)}</ul>
       </section>
     })}

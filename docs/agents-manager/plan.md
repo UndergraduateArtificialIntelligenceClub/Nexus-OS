@@ -221,7 +221,7 @@ Empty roster: `EmptyState` with "no agents on the roster".
 | 1 | #56 | Orb dressing from the roster aggregate (working / error). |
 | 2 | #57 | Pause / resume / cancel / retry, only when the engine can perform them. |
 | 2 | #58 | Waiting agents route into `InterruptPanel`. |
-| 3 | #59 | Scheduled duties. |
+| 3 | #59 | Scheduled duties. **Done** — [`duties-and-actions.md`](../automations/duties-and-actions.md). |
 | 3 | #60 | Agent artifacts linked into the Files viewer. |
 | 3 | #61 | Per-agent permissions in the execution gateway. |
 

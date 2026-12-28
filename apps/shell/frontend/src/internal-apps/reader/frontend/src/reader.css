@@ -7,3 +7,83 @@
 .w-reader-empty {
   height: 100%;
 }
+
+/* Image payloads (from Files "open in reader") fill the frame on --surface. */
+.w-reader-image {
+  padding: var(--s-sm);
+  box-sizing: border-box;
+}
+
+.w-reader-surface {
+  height: 100%;
+  margin: 0;
+}
+
+.w-reader-doc {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-sm);
+  min-height: 0;
+}
+
+.w-reader-doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-sm);
+  padding-bottom: var(--s-xs);
+  border-bottom: 1px solid var(--line);
+}
+
+.w-reader-doc-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.w-reader-doc-title {
+  font: 600 var(--fs-body)/1.3 var(--sans);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-reader-doc-kind {
+  font: var(--fs-micro) var(--mono);
+  color: var(--muted);
+  text-transform: uppercase;
+}
+
+.w-reader-pdf {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-chip);
+  background: var(--surface);
+}
+
+.w-reader-doc-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--s-xs);
+  padding: var(--s-md);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-chip);
+  font: var(--fs-mono)/1.5 var(--mono);
+}
+
+.w-reader-doc-path {
+  margin: 0;
+  color: var(--ink);
+  word-break: break-all;
+}
+
+.w-reader-doc-hint,
+.w-reader-doc-error {
+  margin: 0;
+  color: var(--muted);
+  font: var(--fs-micro)/1.5 var(--mono);
+}

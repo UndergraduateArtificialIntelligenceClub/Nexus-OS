@@ -9,6 +9,116 @@
   color: var(--ink);
 }
 
+/* Compact title header: the current document's name as a popover trigger. */
+.w-notes-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-sm);
+  flex: none;
+  min-height: 16px;
+}
+
+.w-notes-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  max-width: 100%;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font: var(--fs-micro) var(--mono);
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.w-notes-doc:hover,
+.w-notes-doc[aria-expanded='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.w-notes-doc-mark {
+  flex: none;
+}
+
+/* The documents popover: rows for each note, actions below. */
+.w-notes-docs {
+  min-width: 12em;
+}
+
+.w-notes-docs-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-xs);
+}
+
+.w-notes-docs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.w-notes-docs-row {
+  display: block;
+  width: 100%;
+  padding: 3px 8px;
+  border: none;
+  border-radius: var(--radius-chip);
+  background: transparent;
+  color: var(--ink);
+  font: var(--fs-micro) var(--mono);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.w-notes-docs-row:hover {
+  background: var(--line);
+}
+
+.w-notes-docs-row[data-sel] {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.w-notes-docs-actions {
+  display: flex;
+  gap: var(--s-sm);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s-xs);
+}
+
+.w-notes-docs-action {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font: var(--fs-micro) var(--mono);
+  cursor: pointer;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.w-notes-docs-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.w-notes-docs-action[data-danger]:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
 .w-notes-input {
   flex: 1;
   min-height: 0;
@@ -53,6 +163,20 @@
 /* Errors stay ink + `x`; the One-Accent rule keeps teal for focus. */
 .w-notes-state[data-error] {
   color: var(--ink);
+}
+
+/* Fullscreen: the whole stage is the page — roomier leading, wider margins. */
+.w-notes[data-mode='full'] {
+  padding: var(--s-sm) var(--s-lg);
+  box-sizing: border-box;
+}
+
+.w-notes[data-mode='full'] .w-notes-input {
+  font-size: var(--fs-body);
+  line-height: 1.8;
+  max-width: 72ch;
+  margin: 0 auto;
+  width: 100%;
 }
 
 .w-notes-count {

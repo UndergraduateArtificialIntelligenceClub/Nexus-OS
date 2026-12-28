@@ -18,22 +18,13 @@ Outcomes map onto the gateway's existing receipt rules:
 from __future__ import annotations
 
 import asyncio
-import contextvars
 from typing import Any, Callable, Optional
 from uuid import uuid4
 
+from agent.execution.context import current_run_id, current_session_id
 from agent.execution.desktop_bridge import DesktopBridge, NativeObservation
 from api.events import EventType, UiAction
 from api.hub import SessionHub
-
-# Set by RunManager for the duration of one run; LangGraph and asyncio copy
-# the context into node tasks, so the gateway call sees the right session.
-current_session_id: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
-    "nexus_current_session_id", default=None
-)
-current_run_id: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
-    "nexus_current_run_id", default=None
-)
 
 # tool args -> (action, app_id, data)
 UiMapping = Callable[[dict[str, Any]], tuple[UiAction, Optional[str], dict[str, Any]]]
@@ -42,6 +33,9 @@ UiMapping = Callable[[dict[str, Any]], tuple[UiAction, Optional[str], dict[str, 
 # UI-backed: register it with a native_command_id in agent/tools/registry.py
 # and add one line here.
 NATIVE_TO_UI: dict[str, UiMapping] = {
+    "desktop.close_application": lambda args: (UiAction.close_app, args["application_id"], {}),
+    "desktop.fullscreen_application": lambda args: (UiAction.fullscreen, args["application_id"], {}),
+    "desktop.tidy_desktop": lambda args: (UiAction.tidy, None, {}),
     "desktop.open_application": lambda args: (
         UiAction.open_app, args["application_id"], {}
     ),

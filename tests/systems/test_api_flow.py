@@ -148,9 +148,15 @@ def test_clarify_pauses_then_continues_the_same_run(client, runtime):
     assert child.parent_request_id == run_id
 
 
-def test_confirm_then_ui_command_round_trip(client, runtime):
+@pytest.mark.parametrize(("prompt", "action", "app_id"), [
+    ("open browser", "open_app", "browser"),
+    ("close browser", "close_app", "browser"),
+    ("fullscreen browser", "fullscreen", "browser"),
+    ("tidy desktop", "tidy", None),
+])
+def test_confirm_then_ui_command_round_trip(client, runtime, prompt, action, app_id):
     with _socket(client) as ws:
-        run_id = _start(client, "open browser")
+        run_id = _start(client, prompt)
         events = _until(ws, _is("run.interrupt"))
         interrupt = events[-1]["data"]
         assert interrupt["kind"] == "confirm" and interrupt["options"] == ["yes", "no"]
@@ -161,8 +167,8 @@ def test_confirm_then_ui_command_round_trip(client, runtime):
         command = events[-1]
         assert command["run_id"] == run_id
         assert set(command["data"]) == {"command_id", "action", "app_id", "data"}
-        assert command["data"]["action"] == "open_app"
-        assert command["data"]["app_id"] == "browser"
+        assert command["data"]["action"] == action
+        assert command["data"]["app_id"] == app_id
         assert command["data"]["data"] == {}
 
         ws.send_json({

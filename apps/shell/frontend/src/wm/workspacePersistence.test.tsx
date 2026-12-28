@@ -20,12 +20,24 @@ const SEEDED: WorkspaceEnvelope = {
   version: 1,
   savedAt: '2026-11-20T18:30:00.000Z',
   session: {
+    pages: {
+      'desktop-1': {
+        instances: [
+          { id: 'clock-seed1', appId: 'clock', size: '2x2', col: 0, row: 0, mode: 'widget' },
+          { id: 'notes-seed2', appId: 'notes', size: '2x1', col: 2, row: 0, mode: 'fullscreen' },
+          { id: 'timer-seed3', appId: 'timer', size: '1x1', col: 4, row: 0, mode: 'minimized' },
+        ],
+        focusedId: 'notes-seed2',
+      },
+    },
+    activePageId: 'desktop-1',
     instances: [
       { id: 'clock-seed1', appId: 'clock', size: '2x2', col: 0, row: 0, mode: 'widget' },
       { id: 'notes-seed2', appId: 'notes', size: '2x1', col: 2, row: 0, mode: 'fullscreen' },
       { id: 'timer-seed3', appId: 'timer', size: '1x1', col: 4, row: 0, mode: 'minimized' },
     ],
     focusedId: 'notes-seed2',
+    stickyAppIds: [],
   },
 }
 
@@ -83,7 +95,7 @@ describe('restore on launch', () => {
   })
 
   it('restores when the DB copy is newer than the cache', async () => {
-    cacheLayout(makeEnvelope({ instances: [], focusedId: null }, new Date('2026-11-19T00:00:00Z')))
+    cacheLayout(makeEnvelope({ pages: { 'desktop-1': { instances: [], focusedId: null } }, activePageId: 'desktop-1', instances: [], focusedId: null, stickyAppIds: [] }, new Date('2026-11-19T00:00:00Z')))
     const engine = fakeEngine({ default: SEEDED })
     const store = createDesktopStore({ instances: [], focusedId: null })
     const sync = createWorkspaceSync(store, { backend: engine.backend, sanitize: sanitizeDesktop })
@@ -94,7 +106,7 @@ describe('restore on launch', () => {
   })
 
   it('keeps the local layout and pushes it when the cache is newer', async () => {
-    const local = makeEnvelope({ instances: [], focusedId: null }, new Date('2026-11-21T00:00:00Z'))
+    const local = makeEnvelope({ pages: { 'desktop-1': { instances: [], focusedId: null } }, activePageId: 'desktop-1', instances: [], focusedId: null, stickyAppIds: [] }, new Date('2026-11-21T00:00:00Z'))
     cacheLayout(local)
     const engine = fakeEngine({ default: SEEDED })
     const store = createDesktopStore(local.session)
@@ -102,7 +114,13 @@ describe('restore on launch', () => {
 
     await expect(sync.start()).resolves.toBe('kept-local')
     expect(store.getState().instances).toEqual([])
-    expect(engine.row().session).toEqual({ instances: [], focusedId: null })
+    expect(engine.row().session).toEqual({
+      pages: { 'desktop-1': { instances: [], focusedId: null } },
+      activePageId: 'desktop-1',
+      instances: [],
+      focusedId: null,
+      stickyAppIds: [],
+    })
     sync.dispose()
   })
 
@@ -366,5 +384,76 @@ describe('DesktopProvider', () => {
       </DesktopProvider>,
     )
     expect(appIds(latest!)).toEqual(appIds(defaultDesktop()))
+  })
+})
+
+describe('sync status reporting', () => {
+  it('reports synced when launch restores from the DB', async () => {
+    const engine = fakeEngine({ default: SEEDED })
+    const statuses: string[] = []
+    const store = createDesktopStore(defaultDesktop())
+    const sync = createWorkspaceSync(store, {
+      backend: engine.backend,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+
+    await sync.start()
+    expect(statuses).toEqual(['synced'])
+    sync.dispose()
+  })
+
+  it('reports offline when the engine is unreachable, then synced on a later push', async () => {
+    vi.useFakeTimers()
+    const bad = offline()
+    const statuses: string[] = []
+    const store = createDesktopStore(defaultDesktop())
+    const sync = createWorkspaceSync(store, {
+      backend: bad,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+
+    await sync.start()
+    expect(statuses).toEqual(['offline'])
+
+    // A user change pends, the debounced push fails, still offline...
+    store.open('clock')
+    expect(statuses.at(-1)).toBe('pending')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(statuses.at(-1)).toBe('offline')
+    sync.dispose()
+
+    // ...and a later push through a reachable engine syncs.
+    const good = fakeEngine()
+    const sync2 = createWorkspaceSync(store, {
+      backend: good.backend,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+    store.open('calc')
+    await vi.advanceTimersByTimeAsync(400)
+    expect(statuses.at(-1)).toBe('synced')
+    sync2.dispose()
+  })
+
+  it('reports pending the moment the user touches the desk', async () => {
+    vi.useFakeTimers()
+    const engine = fakeEngine()
+    const statuses: string[] = []
+    const store = createDesktopStore(defaultDesktop())
+    const sync = createWorkspaceSync(store, {
+      backend: engine.backend,
+      sanitize: sanitizeDesktop,
+      onStatus: (s) => statuses.push(s),
+    })
+
+    await sync.start()
+    expect(statuses).toEqual(['synced'])
+    store.open('clock')
+    expect(statuses).toEqual(['synced', 'pending'])
+    await vi.advanceTimersByTimeAsync(400)
+    expect(statuses.at(-1)).toBe('synced')
+    sync.dispose()
   })
 })

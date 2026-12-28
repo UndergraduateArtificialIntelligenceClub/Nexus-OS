@@ -38,10 +38,16 @@ shell ══WS═══▶ ui.command.ack, wm.state
 | `POST` | `/api/v1/agents/{agent_id}/resume` | – | Continue a **paused** run from its checkpoint (not the interrupt answer) |
 | `POST` | `/api/v1/agents/{agent_id}/cancel` | – | Stop the agent's run, without asking: the in-flight call completes first, then the run closes |
 | `POST` | `/api/v1/agents/{agent_id}/retry` | – | A failed run restarts as a new run of the same request; a failed task re-runs a new attempt |
-| `POST` | `/api/v1/agents/{agent_id}/run_now` | – | Start planned (idle) work now, when its own dependencies are satisfied |
+| `POST` | `/api/v1/agents/{agent_id}/run_now` | – | Start planned (idle) work now, when its own dependencies are satisfied; on a duty row, start the duty's request as a new run |
+| `GET` | `/api/v1/duties` | – | `{duties: [Duty]}`: scheduled duties (#59). See [duties and actions](../automations/duties-and-actions.md) |
+| `POST` | `/api/v1/duties` | `{label, request, schedule: {kind: "daily"\|"once", at}, missed_run?: "run_on_boot"\|"skip"}` | `201 {duty}`; the duty appears as an idle roster row in every session |
+| `PATCH` | `/api/v1/duties/{duty_id}` | `{schedule?, missed_run?}` | `{duty}`, `404` when unknown |
+| `DELETE` | `/api/v1/duties/{duty_id}` | – | `{duty}`; its row closes as `done` (`duty removed`), `404` when unknown |
 | `GET` | `/api/v1/tools` | – | `{tools: [...]}`: registered tool contracts incl. `input_schema` (JSON Schema), plus `scope` (`read`\|`mutate`\|`network`), `policy` (`auto_approve`\|`approval_required`\|`denied`, the static outcome with user overrides applied), `require_approval` (user override), `policy_locked` (approval already required without the override) and `last_used_at` (latest `tool_executions.started_at`, or `null`) |
 | `PATCH` | `/api/v1/tools/{tool_id}` | `{require_approval: bool}` | `{tool}` view as above. **Tighten-only:** `true` stores an override in `tool_policy_overrides` that the policy and the gateway's read-only bypass both honour; `false` clears it but never loosens a locked tool. Appends audit `tool_policy_changed`. 404 `TOOL_UNAVAILABLE`, 400 for other fields |
 | `GET` | `/api/v1/health` | – | `{status, service, api_version, model_provider}` |
+| `GET` | `/api/v1/providers` | – | `{providers: [...]}`: OpenCode-style provider catalog (id, label, protocol, kind, default_base_url, default_model, requires_api_key, suggested_models) |
+| `GET` | `/api/v1/providers/models` | `?provider=&base_url=` | `{provider, models: [...]}`: live model discovery for a provider (falls back to suggested models when unreachable) |
 | `PUT` | `/api/v1/workspaces/{workspace_id}` | `{name?, layout}` | `persist_workspace`: upsert the shell's layout envelope `{version, savedAt, session}` into SQLite `workspaces.layout` → `{saved, workspace_id, saved_at}` (400 bad id/envelope, 413 over 256 KiB) |
 | `GET` | `/api/v1/workspaces/{workspace_id}` | – | Restore on launch: `{workspace_id, name, layout, created_at}`, 404 when nothing is saved |
 | `WS` | `/api/v1/ws?session_id={uuid}` | – | Event stream (below). Closes with 1008 for a non-UUID session. |
@@ -74,7 +80,7 @@ Events only go to sockets of the same `session_id`. If no socket is open, events
 | `task.progress` | `{task_id, tool_id, status}` | A task finished. `tool_id` is `null` for a task that called no tool. |
 | `ui.command` | `{command_id, action, app_id, data}` | An approved native tool needs the shell. **Must be acked.** |
 | `run.interrupt` | `{kind: "confirm"\|"clarify", message, options}` | The run is paused for the user |
-| `run.response` | `{speech, widgets[]}` | Final answer (speak it, show it). `widgets` is `[]` until tools produce them. |
+| `run.response` | `{speech, widgets[]}` | Final answer (speak it, show it). `widgets` is `[]` until tools produce them; search results can be inferred into a video / image / article widget (`_infer_media_widget`), and the shell routes media payloads into the right widget via `presentInWidget`. |
 | `run.completed` | `{status: "ok"\|"failed"\|"cancelled"}` | Always the last event of a run. Details: `GET /agent/runs/{run_id}`. |
 | `run.error` | `{error: {code, message, details}}` | Run failed, or *this socket* sent a bad message |
 | `agent.updated` | `{agent_id, role, label, status, since, owner_run_id, last_activity, updated_at}` | An agent appeared or its status/activity changed. Full identity every time; upsert by `agent_id`. Not the avatar (`agent.state`) |
@@ -91,7 +97,7 @@ Events only go to sockets of the same `session_id`. If no socket is open, events
 | Name | Values |
 |---|---|
 | `agent.state` | `idle`, `listening`, `thinking`, `acting`, `waiting`, `speaking`, `error` |
-| `source` | `voice`, `text`, `ui` |
+| `source` | `voice`, `text`, `ui`, `schedule` (a duty came due, #59) |
 | interrupt `kind` | `confirm`, `clarify` |
 | task `status` | `queued`, `running`, `done`, `failed`, `skipped` (only `done`/`failed`/`skipped` are emitted today) |
 | `run.completed` `status` | `ok`, `failed`, `cancelled` |
@@ -112,6 +118,7 @@ REST run `status` (`GET /agent/runs/{run_id}`) is `received`, `running`, `awaiti
 | `cancel` | supervisor / task | run / a running or waiting task | On a supervisor, the same cooperative stop: the in-flight call completes first, then the run closes. On a task, only its own `retry` / `run_now` pass stops (hard); work dispatched by the main graph has no per-task node boundary and answers `409` — use the run's cancel. A started call without a receipt reconciles as `unknown_outcome`. Stopping work that already needed approval asks for it again through `run.interrupt` |
 | `retry` | supervisor / task | failed run / errored task | The run restarts as a new run of the same request; the task re-runs a fresh bounded pass (attempt + 1) while its run is paused |
 | `run_now` | task | `idle`, deps satisfied, run paused | The planned task starts now; if its pass needs a human, the paused run takes the interrupt, so the ask stays answerable |
+| `run_now` | duty | `idle` or `error`, its last run finished | The duty's request starts as a new run (#59); `409` while its last run is still going. Duty rows have no other verb |
 
 Worker passes cannot be paused or resumed individually (they run inside the graph's nodes) — those verbs are supervisor-only and refused with `409` on a task row. A task's `cancel` stops only the bounded pass a `retry` / `run_now` started; the run and its other tasks keep going.
 
@@ -185,27 +192,85 @@ The shell must therefore ack **every** `ui.command`, including refusals. `engine
 3. Handle that `action` in the shell's `onUiCommand` handler.
 4. Add a test next to `test_confirm_then_ui_command_round_trip`.
 
-## Wiring the shell
+## Running the connected shell
 
-`apps/shell/frontend/src/shell/agent/engineClient.ts` is a typed client (REST plus a reconnecting socket, with automatic acks). It is **not wired into the shell yet**. The suggested hookup for the Layout and WM owners:
+From the repository root, activate the backend Python environment and install the
+locked npm dependencies. Run these commands in the same terminal so both
+processes inherit the retrieval token:
 
-- Create one client per desktop session; call `connect()` on mount.
-- `onEvent`:
-  - `agent.state` sets the avatar status.
-  - `run.interrupt` shows a confirm or clarify bubble.
-  - `run.response.speech` is passed to `say()` (and to TTS); `widgets` render in the panel.
-  - `run.error` shows the error bubble.
-- `onUiCommand`: map `open_app`, `close_app`, etc. to the existing `DesktopStore` methods and return `{ok, wmState}`.
-- Call `pushWmState()` from the desktop store subscription.
-- Keep `parseCommand`/`runCommand` as the offline fallback while the engine isn't running.
+```sh
+(
+  export NEXUS_API_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  python apps/engine/backend/launcher.py --port 8000 &
+  engine_pid=$!
+  trap 'kill "$engine_pid" 2>/dev/null || true' EXIT
+  npm --prefix apps/shell/frontend run dev -- --host 127.0.0.1 --port 1420 --strictPort
+)
+```
+
+Open the shell at `http://127.0.0.1:1420`. **Engine online** means the session
+WebSocket is connected. Spotlight sends typed requests and final **Speak request**
+transcripts to the runs API. Speech input requires a browser with Web Speech
+recognition and microphone permission. Engine events update the avatar and
+display approval or clarification prompts. A disconnected shell supports local
+layout commands and reconnects automatically.
+
+Try **fullscreen browser**, **close browser**, **open browser**, and **tidy desktop**.
+The gateway requests approval according to policy, and the shell acknowledges
+each grid action with the resulting desktop state. Try **search for boiled eggs**
+and click a result to read it. The first agent page is delivered in
+`run.response.widgets`. Pagination and article reads share Browser's retrieval
+transport. Set `NEXUS_GOOGLE_SEARCH_ENABLED=0` to use DuckDuckGo alone, or
+`NEXUS_RETRIEVAL_MODE=fixtures` for a reproducible offline engine run.
+
+## Voice
+
+**Decided** in [`docs/voice/decision.md`](../voice/decision.md) (issue #34): option (a). Speech recognition is the shell's Web Speech API (`SpeechRecognition`). Speech output goes through the engine (Piper or edge-tts, chosen in #36). Implementation plan: [`docs/voice/plan.md`](../voice/plan.md).
+
+```
+mic button / push-to-talk ─▶ SpeechInput (wraps SpeechRecognition)      agent.state: listening
+  └─▶ transcript preview (Enter submits, Esc cancels)
+        └─▶ POST /api/v1/agent/runs {text, source:"voice"}   (unchanged)   agent.state: thinking …
+              └─▶ run.response.speech ─▶ SpeechSink.speak(text)
+                    ├─▶ POST /api/v1/voice/tts {text, voice?} ─▶ audio/wav ─▶ playback   agent.state: speaking until playback ends
+                    └─▶ muted / endpoint down: silent, the reply bubble only (the run is unaffected)
+listening starts while speaking ─▶ SpeechSink.stop() (barge-in)
+```
+
+| Method | Path | Body | Returns | Status |
+|---|---|---|---|---|
+| `POST` | `/api/v1/voice/tts` | `{text, voice?}` | `audio/wav` (Piper / fixture) or `audio/mpeg` (edge-tts) | Implemented (#36) |
+
+**TTS env vars:** `NEXUS_TTS_PROVIDER` (`piper` default, `edge`, `none`, `fixture`), `NEXUS_PIPER_MODEL`, `NEXUS_PIPER_DATA_DIR`, `NEXUS_PIPER_BINARY`, `NEXUS_EDGE_VOICE`, `NEXUS_TTS_TIMEOUT_MS`, `NEXUS_TTS_FIXTURE`. Errors: `INVALID_INPUT` 400, `TTS_UNAVAILABLE` 503, `TTS_TIMEOUT` 504. Optional install: `pip install -r requirements-voice.txt`.
+
+**Shell playback (#36):** `src/shell/voice/speechSink.tsx`. Settings → “speak replies”. Mute / TTS failure → silent bubble; the run is unaffected. Replies arrive through the live engine session (`run.response.speech`) or the local keyword agent; both go through the same sink. Manual loop: [`docs/voice/loop-checklist.md`](../voice/loop-checklist.md).
+
+**What leaves the machine.** Nexus sends only the final transcript to the engine; it never uploads audio. The recognizer is the webview's, though, and Chromium's streams mic audio to its vendor's speech service: Microsoft in WebView2/Edge, Google in Chrome. Voice input therefore needs network access and is not private to the device. The mic tooltip says so.
+
+**STT error states** (each shown explicitly by the mic control; typed input always keeps working):
+
+| State | Cause |
+|---|---|
+| `unsupported` | No `SpeechRecognition` in this webview, or `language-not-supported` |
+| `permission-denied` | `not-allowed` / `service-not-allowed` (mic blocked) |
+| `mic-unavailable` | `audio-capture`: no microphone, or it couldn't be opened |
+| `service-unreachable` | `network`, a throwing `start()`, or no answer within 5 s of starting: the vendor speech service. Known on WebView2 Runtime 153 ([WebView2Feedback #5724](https://github.com/MicrosoftEdge/WebView2Feedback/issues/5724)) |
+| `engine-unreachable` | Transcript ready but `POST /agent/runs` failed; the transcript is kept for retry |
+
+`no-speech` and `aborted` just return to idle.
+
+**Shell side (implemented, #35):** `src/shell/voice/speechInput.ts` wraps the recognizer; `voice/voiceStore.tsx` holds the state; `chrome/MicButton.tsx` is the menu-bar control. Click toggles listening. Hold **Ctrl+Shift+Space** (⌘⇧Space on macOS) to talk, and release to finish. **Esc** cancels listening, the preview, or an error. The preview is Spotlight prefilled with the transcript, with "ask" leading; Enter sends it as `ask(text, 'voice')`. While the engine session is connected, `AgentRun` passes that source to `engineClient.startRun(text, source)`; otherwise the local keyword agent answers.
+
+**Speech sink.** One shell `SpeechSink` speaks everything: run replies now, attention/proactive alerts later (M3). If `/voice/tts` fails or times out, or the user muted voice in Settings, it falls back to the silent reply bubble and never fails the run.
+
+Latency and word error rate are measured by `scripts/voice-bench/` (`webspeech.html` + `bench.py --backend tts`). The full loop, including the engine run, is #37.
 
 ## Not in this layer (owned by other tracks)
 
 | Item | Owner | Note |
 |---|---|---|
 | `GET/PUT /api/v1/workspaces/{id}` (layout restore/save) | Window manager | Live shell uses `wm/desktopStore.tsx` + `wm/workspacePersistence.ts` (`nexus-desktop-v1` cache + SQLite `workspaces.layout`) |
-| `POST /api/v1/voice/tts` (Piper) | Voice | STT stays in the browser and sends text to `/agent/runs` |
-| `POST /api/v1/web/search`, `/web/browse` | Web search | Register them as tools too, so the agent can call them |
+| `POST /api/v1/web/search`, `/web/browse` | Web search | Shared with the registered search_web and fetch_page gateway tools |
 | `GET/POST /api/v1/files…` | Layout | |
 
 ## Known limits / open decisions

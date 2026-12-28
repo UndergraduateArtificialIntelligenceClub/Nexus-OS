@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import {
   CELL,
   COLS,
@@ -12,17 +12,25 @@ import {
   fitGrid,
   fits,
   findSlot,
+  gridDensity,
   intersecting,
   isSize,
   offset,
   pack,
+  setGridDensity,
   snapToCell,
   span,
+  subscribeGridDensity,
 } from './layout'
 
 // Pure grid logic: every widget placement decision in the shell runs through these.
 
 const at = (id: string, size: Parameters<typeof fits>[1], col: number, row: number) => ({ id, size, col, row })
+
+beforeEach(() => {
+  // The density is module state, not just localStorage: reset both between tests.
+  setGridDensity('roomy')
+})
 
 describe('grid math', () => {
   it('computes pixel spans and cell offsets', () => {
@@ -44,9 +52,11 @@ describe('grid math', () => {
     expect(SIZE_DIMS['4x2']).toEqual({ w: 4, h: 2 })
   })
 
-  it('guards unknown sizes', () => {
+  it('guards unknown sizes while allowing arbitrary WxH spans', () => {
     expect(isSize('2x2')).toBe(true)
-    expect(isSize('3x3')).toBe(false)
+    expect(isSize('3x3')).toBe(true)
+    expect(isSize('0x1')).toBe(false)
+    expect(isSize('99x99')).toBe(false)
     expect(isSize(42)).toBe(false)
   })
 })
@@ -94,6 +104,64 @@ describe('fitGrid', () => {
   it('zooms the board out only when the stage is smaller than the design board', () => {
     expect(fitGrid(GRID_W / 2, GRID_H).scale).toBeCloseTo(0.5)
     expect(fitGrid(GRID_W * 1.2, GRID_H * 1.2).scale).toBeCloseTo(1.2)
+  })
+
+  it('fills a wide stage edge to edge instead of leaving side bands', () => {
+    // A 2560×1440 window's stage: the old stretch cap (1.5) left ~500px of
+    // margin per side here; the raised cap lets the board reach both edges.
+    const g = fitGrid(2512, 1230)
+    expect(physical(g).w).toBeGreaterThan(2500)
+    expect(physical(g).h).toBeGreaterThan(1200)
+  })
+})
+
+describe('grid density', () => {
+  it('changes the live board dimensions and persists the choice', () => {
+    expect(gridDensity()).toBe('roomy')
+    expect(COLS).toBe(6)
+    expect(ROWS).toBe(4)
+
+    setGridDensity('dense')
+    expect(gridDensity()).toBe('dense')
+    expect(COLS).toBe(10)
+    expect(ROWS).toBe(6)
+    expect(localStorage.getItem('nexus-grid')).toBe('dense')
+    // The design board and packing math follow immediately.
+    expect(fits([], '4x2', { col: 6, row: 0 })).toBe(true)
+
+    setGridDensity('cozy')
+    expect(COLS).toBe(8)
+    expect(ROWS).toBe(5)
+
+    setGridDensity('roomy')
+    expect(COLS).toBe(6)
+    expect(ROWS).toBe(4)
+    expect(localStorage.getItem('nexus-grid')).toBeNull()
+  })
+
+  it('notifies subscribers on change, not on no-ops', () => {
+    const seen: string[] = []
+    const stop = subscribeGridDensity(() => seen.push(gridDensity()))
+    setGridDensity('dense')
+    setGridDensity('dense')
+    setGridDensity('roomy')
+    stop()
+    setGridDensity('cozy')
+    setGridDensity('roomy')
+    expect(seen).toEqual(['dense', 'roomy'])
+  })
+
+  it('keeps dense desks legal and packable', () => {
+    setGridDensity('dense')
+    const items = Array.from({ length: COLS * ROWS }, (_, i) =>
+      at(`w${i}`, '1x1', i % COLS, Math.floor(i / COLS)),
+    )
+    const packed = pack(items)
+    expect(packed).not.toBeNull()
+    for (const p of packed!) {
+      const others = packed!.filter((q) => q.id !== p.id)
+      expect(findSlot(others, p.size, undefined, { col: p.col, row: p.row })).toEqual({ col: p.col, row: p.row })
+    }
   })
 })
 

@@ -10,6 +10,9 @@ import {
   type ReactNode,
 } from 'react'
 import type { AppProps } from '@/apps/types'
+import { sizeDims } from '@/wm/layout'
+import { DesktopContext } from '@/wm/desktopStore'
+import { requestOpenInFiles } from '@/apps/filesLink'
 import { useSharedRosterSource } from '@/shell/agent/rosterContext'
 import type {
   AgentCommandVerb,
@@ -21,6 +24,7 @@ import { AgentStatus, Badge, EmptyState, InterruptPanel, Label, Mono } from '@/u
 import {
   defaultRosterSource,
   formatElapsed,
+  formatSlot,
   orderRows,
   rosterSummary,
   verbsFor,
@@ -33,8 +37,10 @@ import './agents-manager.css'
 // The agents manager: a duty roster. One row per engine agent -
 // [status] label · elapsed · activity - grouped by run, with the verbs the
 // engine can honestly perform (#57) and waiting rows routed into the
-// InterruptPanel (#58). It is still not a chat surface (the orb owns
-// conversation) and not an engine settings page (concepts.md §5). The shell
+// InterruptPanel (#58). Scheduled duties (#59) follow the runs as standing
+// rows: idle with their next run time and `run now`. It is still not a chat
+// surface (the orb owns conversation) and not an engine settings page
+// (concepts.md §5): duties are configured on the engine, not here. The shell
 // draws the frame; this renders content.
 
 /** The avatar's glyph for each roster status; the word is always the roster's own. */
@@ -65,6 +71,13 @@ const OPTIMISTIC_STATUS: Record<AgentCommandVerb, EngineStatus> = {
   retry: 'running',
   run_now: 'running',
 }
+
+/** How a row sits in the roster: a run's supervisor, a task under it, or a standing duty (#59). */
+const rowKind = (row: AgentRow) =>
+  row.role === 'supervisor' || row.role === 'duty' ? row.role : 'task'
+
+/** What a duty row's missed-run policy does, in the detail pane's words. */
+const MISSED_RUN_LABEL = { run_on_boot: 'run once on boot', skip: 'skip' } as const
 
 /** One verb in flight: shown optimistically until the engine speaks or refuses. */
 interface OptimisticVerb {
@@ -103,7 +116,8 @@ export function AgentsManager({ size, mode, source, now }: AgentsManagerProps) {
   const ordered = useMemo(() => orderRows(rows), [rows])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = ordered.find((row) => row.id === selectedId) ?? ordered[0] ?? null
-  const split = mode === 'fullscreen' || size === '2x2' || size === '4x2'
+  const { w, h } = sizeDims(size)
+  const split = mode === 'fullscreen' || (w >= 2 && h >= 2)
   const frozen = connection === 'offline'
   const commands = source.commands
   // A source that can perform verbs enables them - the live engine's, or the
@@ -133,9 +147,12 @@ export function AgentsManager({ size, mode, source, now }: AgentsManagerProps) {
     if (!commands) return
     if (verb === 'open') {
       // #58: waiting rows deep-link into the engine's pending interrupt,
-      // and the panel belongs to the row that opened it.
-      setPanel({ agentId: row.id, runId: row.runId, interrupt: null })
-      commands.getInterrupt(row.runId).then(
+      // and the panel belongs to the row that opened it. A waiting row
+      // always has a run (a duty's is its current one, #59).
+      const runId = row.runId
+      if (runId === null) return
+      setPanel({ agentId: row.id, runId, interrupt: null })
+      commands.getInterrupt(runId).then(
         (interrupt) => setPanel((current) => {
           if (!current || current.agentId !== row.id) return current
           // No pending decision: don't leave the row asking forever.
@@ -282,7 +299,7 @@ const RosterRow = memo(function RosterRow({
         type="button"
         className="w-agents-row"
         data-status={display}
-        data-kind={row.role === 'supervisor' ? 'supervisor' : 'task'}
+        data-kind={rowKind(row)}
         data-agent-id={row.id}
         aria-current={selected ? 'true' : undefined}
         title={`${row.label} · ${row.id}`}
@@ -300,7 +317,7 @@ const RosterRow = memo(function RosterRow({
         ) : null}
       </button>
       {verbs.length > 0 || row.status === 'waiting' ? (
-        <div className="w-agents-actions" data-kind={row.role === 'supervisor' ? 'supervisor' : 'task'}>
+        <div className="w-agents-actions" data-kind={rowKind(row)}>
           {row.status === 'waiting' ? (
             <span className="w-agents-decision">needs a decision</span>
           ) : null}
@@ -326,8 +343,8 @@ const RosterRow = memo(function RosterRow({
           className="w-agents-interrupt"
           aria-label="agent interrupt"
           data-testid="agents-interrupt"
-          data-run-id={row.runId}
-          data-kind={row.role === 'supervisor' ? 'supervisor' : 'task'}
+          data-run-id={row.runId ?? undefined}
+          data-kind={rowKind(row)}
         >
           <InterruptPanel interrupt={interrupt} onResolve={onResolve} />
           {interrupt.options.length === 0 ? (
@@ -341,7 +358,26 @@ const RosterRow = memo(function RosterRow({
   )
 })
 
+const GROUP_LABEL: Record<string, string> = { 'network.web': 'network' }
+
+/** Read-only summary of the agent's narrowed tools (#61); editing is in Tools. */
+function permissionSummary(row: AgentRow): string[] {
+  const perms = row.permissions
+  if (!perms) return []
+  const groups = (perms.denied_capability_groups ?? [])
+    .map((group) => GROUP_LABEL[group] ?? group.split('.').pop() ?? group)
+  const args = (perms.denied_arguments ?? []).map((rule) =>
+    `${rule.field} on ${rule.tool_id ?? 'any tool'}`)
+  return [...groups, ...perms.denied_tools, ...args]
+}
+
 function AgentDetail({ row, frozen }: { row: AgentRow; frozen: boolean }) {
+  const desktop = useContext(DesktopContext)
+  const denied = permissionSummary(row)
+  const openArtifact = (path: string) => {
+    requestOpenInFiles(path)
+    desktop?.open('files')
+  }
   return (
     <section
       className="w-agents-detail"
@@ -367,11 +403,55 @@ function AgentDetail({ row, frozen }: { row: AgentRow; frozen: boolean }) {
         <dt>agent</dt>
         <dd>{row.id}</dd>
         <dt>run</dt>
-        <dd>{row.runId}</dd>
+        <dd>{row.runId ?? '—'}</dd>
+        {row.duty ? <DutyFacts duty={row.duty} /> : null}
+        <dt>permissions</dt>
+        <dd data-testid="agents-permissions">
+          {denied.length === 0 ? 'no restrictions' : denied.join(', ')}
+        </dd>
+        <dt>artifacts</dt>
+        <dd data-testid="agents-artifacts">
+          {row.artifacts.length === 0 ? 'none' : (
+            <div className="w-agents-artifacts">
+              {row.artifacts.map((artifact) => (
+                <button
+                  key={artifact.artifact_id}
+                  type="button"
+                  className="w-agents-artifact"
+                  data-path={artifact.path}
+                  title={`open ${artifact.path} in Files`}
+                  onClick={() => openArtifact(artifact.path)}
+                >
+                  {artifact.title || artifact.path.split(/[\\/]/).pop() || artifact.path}
+                </button>
+              ))}
+            </div>
+          )}
+        </dd>
       </dl>
 
       <p className="w-agents-note">rows speak the engine's word · verbs do only what the engine can perform</p>
     </section>
+  )
+}
+
+/** A duty's schedule as the engine keeps it (#59); configured on the engine, never here. */
+function DutyFacts({ duty }: { duty: NonNullable<AgentRow['duty']> }) {
+  const now = useContext(ClockContext)
+  const schedule = duty.schedule.kind === 'daily'
+    ? `daily at ${duty.schedule.at}`
+    : `once at ${formatSlot(Date.parse(duty.schedule.at), now)}`
+  return (
+    <>
+      <dt>schedule</dt>
+      <dd>{schedule}</dd>
+      <dt>next run</dt>
+      <dd data-testid="agents-next-run">{formatSlot(duty.nextRunAt, now)}</dd>
+      <dt>missed run</dt>
+      <dd>{MISSED_RUN_LABEL[duty.missedRun]}</dd>
+      <dt>last run</dt>
+      <dd>{duty.lastRunAt === null ? 'never' : formatSlot(duty.lastRunAt, now)}</dd>
+    </>
   )
 }
 
@@ -402,6 +482,10 @@ function Clock({ fixed, children }: { fixed: number | null; children: ReactNode 
 
 function Elapsed({ row }: { row: AgentRow }) {
   const now = useContext(ClockContext)
+  // An idle duty is waiting for its next slot (#59): say when, not how long.
+  if (row.duty && row.status === 'idle') {
+    return <span className="w-agents-elapsed">next {formatSlot(row.duty.nextRunAt, now)}</span>
+  }
   // `idle` has not started, so there is nothing to time.
   return (
     <span className="w-agents-elapsed">

@@ -371,8 +371,8 @@ Sizing & consistency rules:
 
 | Template | Status | Purpose |
 |---|---|---|
-| `WidgetTemplate` | P1 | Sizes (1x1/2x1/1x2/2x2/4x2) → content mapping, label slot, empty state, per-size density |
-| `AppTemplate` (fullscreen) | P1 | Header row (label + actions — content, not window chrome), tabs/content, Esc contract |
+| `WidgetTemplate` | landed | `sizes → content` mapping (preset buckets + `sizeBucket` resolution for arbitrary `WxH`), label slot, empty state, per-size density |
+| `AppTemplate` (fullscreen) | landed | Header row (app glyph + label, minimize chip, Esc/back button — content, not window chrome), tabs/content, Esc contract |
 | `AssistantTemplate` | P2 | Prompt + streaming replies + activity timeline in one surface |
 | `SettingsTemplate` | P2 | Sections + rows (label / control / hint) |
 | `DashboardTemplate` | P3 | Grid of Panels + meters |

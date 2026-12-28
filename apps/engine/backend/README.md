@@ -51,6 +51,12 @@ deterministic behavior with a typed `MODEL_UNAVAILABLE` note.
   runs streamed over a per-session WebSocket, confirm/clarify interrupts that
   resume the same run, cancel, and `ui.command`/`ui.command.ack` as the live
   desktop bridge transport. See `docs/AI-Core/07-api-flow.md`.
+- **Task runtime** (#39, +4 tests in `tests/systems/test_task_runtime.py`):
+  the task queue inside the main graph — status/priority/cancel semantics
+  (`TaskPacket.priority` 1–9, highest-first drain of the ready set,
+  run-level cooperative cancel), the RETRY/WAIT/ABORT/SKIP triage mapping,
+  and the one-orchestrator composition decision. See
+  `docs/AI-Core/08-task-runtime.md`.
 - **Phase 4/5** (later): memory consolidation loops and crash/restart tests.
 
 ## Tech Stack
@@ -68,10 +74,12 @@ apps/engine/backend/
 │   ├── hub.py               #   per-session sockets, wm.state, pending ui.command acks
 │   ├── runs.py              #   RunManager: background runs, interrupts, resume, cancel
 │   ├── agents.py            #   AgentRoster: agent identity + status (agent.updated)
+│   ├── duties.py            #   DutyService: scheduled duties as roster rows (#59)
 │   ├── ui_bridge.py         #   DesktopBridge over WS: ui.command -> ui.command.ack
 │   └── routes.py            #   /api/v1 router + error shape
 ├── requirements.txt
 ├── config/engine_settings.py  # engine knobs (env-driven, safe local defaults)
+├── scheduler/               # one engine-side timer for every consumer (#59)
 ├── schemas/contracts.py     # canonical contracts C1–C9 (source: docs/AI-Core/02)
 ├── database/
 │   ├── session.py           # applies modules/storage/schema.sql to SQLite
@@ -139,10 +147,21 @@ API flow surface (`/api/v1`, full reference in `docs/AI-Core/07-api-flow.md`):
   roster verbs (#57), typed `409` when the engine cannot honestly perform
   them (a pause or cancel completes the in-flight tool call first, then
   stops - never a prompt)
+- `GET/POST /api/v1/duties`, `PATCH/DELETE /api/v1/duties/{duty_id}`:
+  scheduled duties on the engine scheduler (#59), shown as roster rows
+  (`docs/automations/duties-and-actions.md`)
 - `GET /api/v1/tools`, `PATCH /api/v1/tools/{tool_id}` (tighten-only `require_approval`), `GET /api/v1/health`
 - `PUT/GET /api/v1/workspaces/{workspace_id}`: shell layout persistence
   (`persist_workspace` / restore on launch) in SQLite `workspaces.layout`
   (issue #28). CORS allows only local shell origins (Vite, Tauri).
+- `POST /api/v1/voice/tts` (issue #36): synthesize speech for the shell
+  SpeechSink. Providers via `NEXUS_TTS_PROVIDER`:
+  - `piper` (default) — CLI subprocess; install `requirements-voice.txt`,
+    then `python -m piper.download_voices en_US-lessac-medium --data-dir voices`
+  - `edge` — `edge-tts` (network)
+  - `none` / `fixture` — tests / browser E2E (`NEXUS_TTS_FIXTURE`)
+  - knobs: `NEXUS_PIPER_MODEL`, `NEXUS_PIPER_DATA_DIR`, `NEXUS_PIPER_BINARY`,
+    `NEXUS_EDGE_VOICE`, `NEXUS_TTS_TIMEOUT_MS`
 - `WS /api/v1/ws?session_id={uuid}`: `agent.state`, `task.progress`,
   `ui.command`, `run.interrupt`, `run.response`, `run.completed`, `run.error`,
   `agent.updated` out; `ui.command.ack`, `wm.state` in. Approved native tools reach the shell

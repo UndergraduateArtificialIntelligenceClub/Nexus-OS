@@ -1,4 +1,4 @@
-import type { EngineTool } from '@/types/agentEvents'
+import type { AgentPermissions, EngineTool } from '@/types/agentEvents'
 import type { EngineClient } from '@/shell/agent/engineClient'
 import { FIXTURE_TOOLS } from './fixtures'
 
@@ -7,11 +7,24 @@ import { FIXTURE_TOOLS } from './fixtures'
 // toggles kept in localStorage. `withFallback` picks one per load and says
 // which, so the widget never passes fixture data off as the engine's.
 
+export type AgentPolicyView = AgentPermissions
+
 export interface ToolsSource {
   list(): Promise<EngineTool[]>
   /** Tighten-only: `true` adds an approval requirement; `false` clears the
    *  user's override but never loosens a tool whose policy already asks. */
   setRequireApproval(toolId: string, requireApproval: boolean): Promise<EngineTool>
+  /** Per-agent tool narrowing (#61). Optional so minimal test sources stay simple. */
+  listAgentPolicies?(): Promise<Record<string, AgentPolicyView>>
+  putAgentPolicy?(agentRole: string, policy: AgentPolicyView): Promise<AgentPolicyView>
+}
+
+export const AGENT_ROLES = ['discovery', 'knowledge', 'desktop', 'recipe', 'supervisor'] as const
+
+export const EMPTY_AGENT_POLICY: AgentPolicyView = {
+  denied_tools: [],
+  denied_capability_groups: [],
+  denied_arguments: [],
 }
 
 export type SourceMode = 'live' | 'offline'
@@ -24,6 +37,7 @@ export interface FallbackSource extends ToolsSource {
 // --- offline fixture ----------------------------------------------------------
 
 export const STORAGE_KEY = 'nexus-tools'
+export const AGENT_POLICIES_KEY = 'nexus-agent-policies'
 
 type Storage = Pick<globalThis.Storage, 'getItem' | 'setItem'>
 type Overrides = Record<string, boolean>
@@ -54,6 +68,35 @@ function saveOverrides(storage: Storage | null, overrides: Overrides) {
   }
 }
 
+function loadPolicies(storage: Storage | null): Record<string, AgentPolicyView> {
+  try {
+    const raw = JSON.parse(storage?.getItem(AGENT_POLICIES_KEY) ?? 'null')
+    if (!raw || typeof raw !== 'object') return {}
+    const result: Record<string, AgentPolicyView> = {}
+    for (const [role, value] of Object.entries(raw)) {
+      if (value && typeof value === 'object') {
+        const p = value as Partial<AgentPolicyView>
+        result[role] = {
+          denied_tools: Array.isArray(p.denied_tools) ? p.denied_tools : [],
+          denied_capability_groups: Array.isArray(p.denied_capability_groups) ? p.denied_capability_groups : [],
+          denied_arguments: Array.isArray(p.denied_arguments) ? p.denied_arguments : [],
+        }
+      }
+    }
+    return result
+  } catch {
+    return {}
+  }
+}
+
+function savePolicies(storage: Storage | null, policies: Record<string, AgentPolicyView>) {
+  try {
+    storage?.setItem(AGENT_POLICIES_KEY, JSON.stringify(policies))
+  } catch {
+    /* keep in memory */
+  }
+}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export interface FixtureOptions {
@@ -70,6 +113,7 @@ export function createFixtureSource(options: FixtureOptions = {}): ToolsSource {
   const delay = options.delayMs ?? 240
   const now = options.now ?? Date.now
   let overrides = loadOverrides(storage)
+  let policies = loadPolicies(storage)
 
   const view = (id: string): EngineTool => {
     const base = FIXTURE_TOOLS.find((t) => t.tool_id === id)
@@ -101,15 +145,37 @@ export function createFixtureSource(options: FixtureOptions = {}): ToolsSource {
       saveOverrides(storage, overrides)
       return view(toolId)
     },
+    async listAgentPolicies() {
+      await wait(delay)
+      return { ...policies }
+    },
+    async putAgentPolicy(agentRole, policy) {
+      await wait(delay / 2)
+      const saved: AgentPolicyView = {
+        denied_tools: [...new Set(policy.denied_tools)].sort(),
+        denied_capability_groups: [...new Set(policy.denied_capability_groups)].sort(),
+        denied_arguments: policy.denied_arguments,
+      }
+      policies = { ...policies, [agentRole]: saved }
+      savePolicies(storage, policies)
+      return saved
+    },
   }
 }
 
 // --- live engine --------------------------------------------------------------
 
-export function engineSource(client: Pick<EngineClient, 'listTools' | 'setToolApproval'>): ToolsSource {
+export function engineSource(
+  client: Pick<EngineClient, 'listTools' | 'setToolApproval'>
+    & Partial<Pick<EngineClient, 'listAgentPolicies' | 'putAgentPolicy'>>,
+): ToolsSource {
   return {
     list: () => client.listTools(),
     setRequireApproval: (toolId, requireApproval) => client.setToolApproval(toolId, requireApproval),
+    ...(client.listAgentPolicies ? { listAgentPolicies: () => client.listAgentPolicies!() } : {}),
+    ...(client.putAgentPolicy
+      ? { putAgentPolicy: (agentRole: string, policy: AgentPolicyView) => client.putAgentPolicy!(agentRole, policy) }
+      : {}),
   }
 }
 
@@ -162,5 +228,19 @@ export function withFallback(
     setRequireApproval(toolId, requireApproval) {
       return (mode === 'live' ? primary : fallback).setRequireApproval(toolId, requireApproval)
     },
+    // Policy methods are resolved at load time (before `mode` is known),
+    // preferring the engine when it exposes them and falling back otherwise.
+    ...(primary.listAgentPolicies || fallback.listAgentPolicies
+      ? {
+          listAgentPolicies: () =>
+            (primary.listAgentPolicies ?? fallback.listAgentPolicies)!(),
+        }
+      : {}),
+    ...(primary.putAgentPolicy || fallback.putAgentPolicy
+      ? {
+          putAgentPolicy: (agentRole: string, policy: AgentPolicyView) =>
+            (primary.putAgentPolicy ?? fallback.putAgentPolicy)!(agentRole, policy),
+        }
+      : {}),
   }
 }

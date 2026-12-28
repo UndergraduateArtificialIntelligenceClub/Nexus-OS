@@ -28,6 +28,17 @@ def _statements(sql_text: str) -> Iterable[str]:
             yield statement
 
 
+def _ensure_column(connection: Any, table: str, column: str, ddl: str) -> None:
+    """Idempotent lightweight migration: add ``column`` to ``table`` when a
+    database predates it (CREATE TABLE IF NOT EXISTS never alters existing
+    tables). Existing rows take the DDL default."""
+    rows = connection.execute(
+        text(f"PRAGMA table_info({table})")).fetchall()
+    if any(str(row[1]) == column for row in rows):
+        return
+    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}"))
+
+
 class SessionManager:
     """Owns the SQLite engine and schema initialization."""
 
@@ -42,11 +53,21 @@ class SessionManager:
         self._initialized = False
 
     def initialize(self) -> None:
-        """Apply the shared schema (idempotent: CREATE TABLE IF NOT EXISTS)."""
+        """Apply the shared schema (idempotent: CREATE TABLE IF NOT EXISTS),
+        then add columns introduced after a database was first created."""
         script = Path(self.schema_path).read_text(encoding="utf-8")
         with self.engine.begin() as connection:
             for statement in _statements(script):
                 connection.execute(text(statement))
+            _ensure_column(connection, "tasks", "priority",
+                           "INTEGER NOT NULL DEFAULT 5")
+            _ensure_column(connection, "knowledge_artifacts", "task_id", "TEXT")
+            _ensure_column(connection, "knowledge_artifacts", "execution_id", "TEXT")
+            _ensure_column(connection, "knowledge_artifacts", "owner_run_id", "TEXT")
+            _ensure_column(connection, "knowledge_artifacts", "status",
+                           "TEXT NOT NULL DEFAULT 'confirmed'")
+            _ensure_column(connection, "agent_tool_policies", "denied_arguments",
+                           "TEXT NOT NULL DEFAULT '[]'")
         self._initialized = True
 
     def ensure_initialized(self) -> None:

@@ -25,7 +25,7 @@ const ARTICLE: ArticlePayload = {
 describe('reader widget', () => {
   it('asks for an article when the inbox is empty', () => {
     render(<ReaderApp instanceId="r" size="2x2" mode="widget" />)
-    expect(screen.getByText('open an article from the browser')).toBeVisible()
+    expect(screen.getByText(/open a document, article, or image/)).toBeVisible()
   })
 
   it('reads what the inbox holds, with its evidence', () => {
@@ -66,5 +66,19 @@ describe('reader widget', () => {
     expect(parseCommand('open the reader')).toMatchObject({ appId: 'reader' })
     expect(parseCommand('show the article')).toMatchObject({ appId: 'reader' })
     expect(parseCommand('read my notes')).not.toMatchObject({ appId: 'reader' })
+  })
+
+  it('switches cleanly between article, image, and document with newest winning', () => {
+    putMedia(ARTICLE)
+    render(<ReaderApp instanceId="r" size="2x2" mode="widget" />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Grid snapping' })).toBeVisible()
+
+    act(() => putMedia({ kind: 'image', src: 'data:image/png;base64,', alt: 'photo.png', source: 'photo.png' }))
+    expect(screen.queryByRole('heading', { level: 1, name: 'Grid snapping' })).toBeNull()
+    expect(screen.getByText('photo.png')).toBeVisible()
+
+    act(() => putMedia({ kind: 'document', title: 'spec.pdf', src: 'blob:spec', path: '/tmp/spec.pdf', docType: 'pdf', canOpen: false }))
+    expect(screen.getByTitle('spec.pdf')).toBeInTheDocument()
+    expect(screen.getByText('pdf document')).toBeVisible()
   })
 })

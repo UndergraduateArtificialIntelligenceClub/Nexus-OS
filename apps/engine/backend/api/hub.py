@@ -56,6 +56,13 @@ class SessionHub:
             queue.put_nowait(message)
         return message
 
+    def broadcast(self, event_type: EventType, data: dict[str, Any],
+                  run_id: Optional[str] = None) -> None:
+        """Send to every open session: engine-wide rows such as scheduled
+        duties (#59) belong to no session."""
+        for session_id in list(self._subscribers):
+            self.publish(session_id, event_type, data, run_id=run_id)
+
     # ------------------------------------------------------------------
     # wm.state (client -> server)
     # ------------------------------------------------------------------

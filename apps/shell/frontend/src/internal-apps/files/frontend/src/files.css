@@ -34,6 +34,37 @@
   color: var(--accent);
 }
 
+/* Root chips: `~ (Home)` and `⬡ (Nexus Artifacts)` head the breadcrumb bar.
+   The pressed chip is ink; the others stay muted until hovered. */
+.w-files-roots {
+  display: flex;
+  align-items: center;
+  gap: var(--s-xs);
+  flex: none;
+}
+
+.w-files-root {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--muted);
+  font: var(--fs-micro) var(--mono);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.w-files-root:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.w-files-root[aria-pressed='true'] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
 .w-files-path {
   flex: 1;
   display: flex;

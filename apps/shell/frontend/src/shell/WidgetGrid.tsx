@@ -1,17 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
-import { getApp, type AppId } from '@/apps/registry'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { getApp, minDims, type AppId } from '@/apps/registry'
 import {
   COLS,
   GAP,
   ROWS,
-  SIZE_DIMS,
-  SIZE_ORDER,
   fitGrid,
   fits,
+  gridDensity,
   intersecting,
+  makeSize,
   offset,
+  sizeDims,
   snapToCell,
   span,
+  subscribeGridDensity,
   type GridGeometry,
   type Size,
   type Slot,
@@ -60,15 +62,12 @@ interface Dragging {
   moved: boolean
 }
 
-/** The app's allowed size closest to a wanted span, weighting the dragged axis. */
-function snapSize(appId: AppId, wanted: { w: number; h: number }, handle: Handle): Size {
-  const wx = handle === 'e' ? 2 : 1
-  const wy = handle === 's' ? 2 : 1
-  const score = (s: Size) =>
-    Math.abs(SIZE_DIMS[s].w - wanted.w) * wx + Math.abs(SIZE_DIMS[s].h - wanted.h) * wy
-  return [...getApp(appId).sizes].sort(
-    (a, b) => score(a) - score(b) || SIZE_ORDER.indexOf(a) - SIZE_ORDER.indexOf(b),
-  )[0]
+/** Free-ratio snap: any WxH cell footprint from the app's minimum up to the grid edge. */
+function snapSize(appId: AppId, wanted: { w: number; h: number }, maxW: number, maxH: number): Size {
+  const min = minDims(appId)
+  const w = Math.max(min.w, Math.min(maxW, wanted.w))
+  const h = Math.max(min.h, Math.min(maxH, wanted.h))
+  return makeSize(w, h)
 }
 
 /**
@@ -156,7 +155,7 @@ export function WidgetGrid() {
       const s = geoRef.current.scale
       const pxIn = (e.clientX - rect.left) / s
       const pyIn = (e.clientY - rect.top) / s
-      const d = SIZE_DIMS[it.size]
+      const d = sizeDims(it.size)
       const nearRight = span(d.w, geoRef.current.cellW) - pxIn <= EDGE
       const nearBottom = span(d.h, geoRef.current.cellH) - pyIn <= EDGE
       const cursor = nearRight && nearBottom ? 'nwse-resize' : nearRight ? 'ew-resize' : nearBottom ? 'ns-resize' : ''
@@ -176,7 +175,7 @@ export function WidgetGrid() {
       const s = geoRef.current.scale
       const pxIn = (e.clientX - rect.left) / s
       const pyIn = (e.clientY - rect.top) / s
-      const d = SIZE_DIMS[it.size]
+      const d = sizeDims(it.size)
       const nearRight = span(d.w, geoRef.current.cellW) - pxIn <= EDGE
       const nearBottom = span(d.h, geoRef.current.cellH) - pyIn <= EDGE
       const mode: DragMode = nearRight || nearBottom ? 'resize' : 'move'
@@ -236,7 +235,7 @@ export function WidgetGrid() {
         // Where would the card's origin land, in cells?
         const ox = (e.clientX - gridRect.left) / s - drag.grabX
         const oy = (e.clientY - gridRect.top) / s - drag.grabY
-        const d = SIZE_DIMS[drag.size]
+        const d = sizeDims(drag.size)
         const slot = snapToCell(ox, oy, d.w, d.h, cw, ch)
         const kind = landKind(drag.size, slot, drag.id)
         const cur = previewRef.current
@@ -248,14 +247,14 @@ export function WidgetGrid() {
         return
       }
 
-      // Resize: the card stays put while the preview snaps to an allowed size.
+      // Resize: free-ratio snap to any WxH cell span that fits from the widget's anchor.
       const px = (e.clientX - gridRect.left) / s
       const py = (e.clientY - gridRect.top) / s
-      const d = SIZE_DIMS[drag.size]
+      const d = sizeDims(drag.size)
       const pitchX = cw + GAP
       const pitchY = ch + GAP
-      const maxW = Math.min(4, COLS - drag.col)
-      const maxH = Math.min(2, ROWS - drag.row)
+      const maxW = COLS - drag.col
+      const maxH = ROWS - drag.row
       // Each cell boundary k sits one gap short of k full pitches, so the edge
       // tracks the pointer exactly at its starting position.
       const wantW =
@@ -266,7 +265,7 @@ export function WidgetGrid() {
         drag.handle === 'e'
           ? d.h
           : Math.max(1, Math.min(maxH, Math.round((py - offset(drag.row, ch) + GAP) / pitchY)))
-      const size = snapSize(drag.appId, { w: wantW, h: wantH }, drag.handle)
+      const size = snapSize(drag.appId, { w: wantW, h: wantH }, maxW, maxH)
       const kind: PreviewKind = fits(othersOf(drag.id), size, drag) ? 'resize' : 'blocked'
       const cur = previewRef.current
       if (!cur || cur.size !== size || cur.kind !== kind) {
@@ -344,11 +343,13 @@ export function WidgetGrid() {
             className="nx-drop"
             data-kind={preview.kind}
             style={{
-              width: span(SIZE_DIMS[preview.size].w, cellW),
-              height: span(SIZE_DIMS[preview.size].h, cellH),
+              width: span(sizeDims(preview.size).w, cellW),
+              height: span(sizeDims(preview.size).h, cellH),
               transform: `translate(${offset(preview.slot.col, cellW)}px, ${offset(preview.slot.row, cellH)}px)`,
             }}
-          />
+          >
+            {preview.kind === 'resize' && <span className="nx-drop-label">{preview.size}</span>}
+          </div>
         )}
       </div>
     </div>
@@ -356,7 +357,7 @@ export function WidgetGrid() {
 }
 
 function GridSlot({ instance: it, store, geo }: { instance: AppInstance; store: DesktopStore; geo: GridGeometry }) {
-  const d = SIZE_DIMS[it.size]
+  const d = sizeDims(it.size)
   const hosting = it.mode === 'widget'
   const hostRef = useHostSlot(it.id, 'grid')
   return (
@@ -422,13 +423,19 @@ function stageRoom() {
 // every card trail the edge, so it pauses until the resize settles.
 const RESIZE_SETTLE = 150
 
-/** Fits the grid to the window: zoom plus stretched cells (see fitGrid), live on resize. */
+/** Fits the grid to the window: zoom plus stretched cells (see fitGrid), live on
+ *  resize and on density changes. */
 function useGridGeometry() {
+  const density = useSyncExternalStore(subscribeGridDensity, gridDensity)
   const [geo, setGeo] = useState<GridGeometry>(() => {
     const { width, height } = stageRoom()
     return fitGrid(width, height)
   })
   const [resizing, setResizing] = useState(false)
+  useEffect(() => {
+    const { width, height } = stageRoom()
+    setGeo(fitGrid(width, height))
+  }, [density])
   useEffect(() => {
     let settle: ReturnType<typeof setTimeout> | undefined
     const onResize = () => {

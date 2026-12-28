@@ -50,7 +50,7 @@ describe('AgentsManager', () => {
     renderFixture()
 
     expect(screen.getByTestId('agents-source')).toHaveTextContent('fixture')
-    expect(screen.getByTestId('agents-summary')).toHaveTextContent('14 agents · 2 running · 4 waiting · 1 paused · 2 error')
+    expect(screen.getByTestId('agents-summary')).toHaveTextContent('16 agents · 2 running · 4 waiting · 1 paused · 2 error')
 
     const waiting = row('task:req-open:direct')
     expect(status('task:req-open:direct')).toHaveTextContent(/ waiting$/)
@@ -396,5 +396,82 @@ describe('AgentsManager', () => {
       })))
     })
     expect(status('supervisor:run-1')).toHaveTextContent(/ error$/)
+  })
+
+  // --- Scheduled duties (#59): standing rows with a next run and `run now` ---
+
+  it('shows scheduled duties as idle rows after the runs, with their next run and run now', () => {
+    renderFixture('4x2')
+
+    const ids = [...document.querySelectorAll('.w-agents-row')].map((el) => el.getAttribute('data-agent-id'))
+    expect(ids.slice(-2)).toEqual(['duty:morning', 'duty:nightly'])
+    const morning = row('duty:morning')
+    expect(morning).toHaveAttribute('data-kind', 'duty') // a standing row, not a task under a run
+    expect(status('duty:morning')).toHaveTextContent(/ idle$/)
+    expect(within(morning).getByText('morning-brief')).toBeInTheDocument()
+    // An idle duty says when it runs next, not how long it has idled.
+    expect(morning.querySelector('.w-agents-elapsed')).toHaveTextContent(/^next (\w{3} )?08:00$/)
+    expect(within(morning).getByText('daily at 08:00')).toBeInTheDocument()
+    expect(within(row('duty:nightly')).getByText('last run done: synced 42 notes')).toBeInTheDocument()
+    expect(verbs('duty:morning')).toEqual(['run_now'])
+    expect(verbs('duty:nightly')).toEqual(['run_now'])
+  })
+
+  it("details a duty's schedule as the engine keeps it, with nothing to configure here", async () => {
+    const user = userEvent.setup()
+    renderFixture('4x2')
+
+    await user.click(row('duty:morning'))
+    const detail = screen.getByTestId('agents-detail')
+    expect(detail).toHaveAttribute('data-agent-id', 'duty:morning')
+    expect(within(detail).getByText('daily at 08:00', { selector: 'dd' })).toBeInTheDocument()
+    expect(within(detail).getByTestId('agents-next-run')).toHaveTextContent(/^(\w{3} )?08:00$/)
+    expect(within(detail).getByText('skip')).toBeInTheDocument()
+    expect(within(detail).getByText('never')).toBeInTheDocument()
+    expect(within(detail).getByText('—', { selector: 'dd' })).toBeInTheDocument() // no run yet
+    // The roster is not engine settings: duties are configured on the engine.
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it("runs a live duty now and follows the engine's word back to idle", async () => {
+    const user = userEvent.setup()
+    const dutyInfo = {
+      duty_id: 'd1',
+      schedule: { kind: 'daily' as const, at: '08:00' },
+      missed_run: 'skip' as const,
+      next_run_at: '2026-11-24T08:00:00Z',
+      last_run_at: null,
+    }
+    const duty = agent('duty:d1', {
+      role: 'duty', label: 'morning-brief', status: 'idle', owner_run_id: null,
+      last_activity: 'daily at 08:00', duty: dutyInfo,
+    })
+    const harness = await renderLive([duty])
+
+    await user.click(within(item('duty:d1')).getByRole('button', { name: 'run now' }))
+    expect(harness.feed.command).toHaveBeenCalledWith('duty:d1', 'run_now')
+    expect(status('duty:d1')).toHaveTextContent(/ running$/) // optimistic
+
+    // Its run asks for a decision: the duty row waits, and `open` reads that run.
+    act(() => {
+      harness.emit(updated({ ...duty, status: 'waiting', owner_run_id: 'run-9',
+        since: '2026-11-23T10:00:02Z', updated_at: '2026-11-23T10:00:02Z',
+        last_activity: 'Allow open_application (reversible_write) targeting app:browser' }))
+    })
+    expect(verbs('duty:d1')).toEqual(['open'])
+    await user.click(within(item('duty:d1')).getByRole('button', { name: 'open' }))
+    expect(harness.feed.getRun).toHaveBeenCalledWith('run-9')
+    expect(await screen.findByTestId('agents-interrupt')).toHaveAttribute('data-run-id', 'run-9')
+
+    act(() => {
+      harness.emit(updated({ ...duty, owner_run_id: 'run-9',
+        since: '2026-11-23T10:00:05Z', updated_at: '2026-11-23T10:00:05Z',
+        last_activity: 'last run done: opened the browser',
+        duty: { ...dutyInfo, last_run_at: '2026-11-23T10:00:01Z' } }))
+    })
+    expect(status('duty:d1')).toHaveTextContent(/ idle$/)
+    expect(within(row('duty:d1')).getByText('last run done: opened the browser')).toBeInTheDocument()
+    expect(verbs('duty:d1')).toEqual(['run_now'])
   })
 })
