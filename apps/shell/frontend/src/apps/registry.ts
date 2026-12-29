@@ -3,6 +3,7 @@
 import { AgentsManagerApp } from '@/internal-apps/agents-manager/frontend/src/App'
 import { DesktopBrowser } from '@/internal-apps/browser/frontend/src/DesktopBrowser'
 import { DesktopResults } from '@/internal-apps/search-results/DesktopResults'
+import { BriefingApp } from '@/internal-apps/briefing/frontend/src/App'
 import { CalcApp } from '@/internal-apps/calc/frontend/src/App'
 import { CalendarApp } from '@/internal-apps/calendar/frontend/src/App'
 import { ClockApp } from '@/internal-apps/clock/frontend/src/App'
@@ -192,6 +193,16 @@ export const APPS = {
     fullscreen: true,
     phase: 'mvp',
     component: ToolsApp,
+  },
+  briefing: {
+    label: 'briefing',
+    glyph: '{*}',
+    sizes: ['1x1', '2x1', '2x2', '4x2'],
+    defaultSize: '2x1',
+    aliases: ['weather', 'briefing', 'daily briefing', 'morning brief', 'forecast'],
+    fullscreen: true,
+    phase: 'mvp',
+    component: BriefingApp,
   },
 } satisfies Record<string, AppDef>
 
