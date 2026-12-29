@@ -41,6 +41,32 @@ export interface DutyInfo {
   last_run_at: string | null
 }
 
+/** Per-agent tool narrowing (#61), read-only in the roster. */
+export interface AgentPermissions {
+  denied_tools: string[]
+  denied_capability_groups: string[]
+  denied_arguments: Array<{
+    tool_id?: string
+    field: string
+    equals?: string
+    prefix?: string
+    contains?: string
+  }>
+}
+
+/** One agent role's tool narrowing, edited in the Tools manager (#61). */
+export interface AgentPolicy extends AgentPermissions {
+  agent_role: string
+}
+
+/** A file the agent produced (#60), as a path the engine actually wrote. */
+export interface AgentArtifact {
+  artifact_id: string
+  path: string
+  title: string
+  media_type?: string
+}
+
 /** One engine agent: `supervisor` per run, one worker per task, or one
  *  scheduled duty (#59). Contract: docs/agents-manager/agent-identity.md. */
 export interface AgentIdentity {
@@ -59,6 +85,10 @@ export interface AgentIdentity {
   updated_at: string
   /** Duty rows only. */
   duty?: DutyInfo
+  /** Read-only per-agent tool narrowing (#61). */
+  permissions?: AgentPermissions
+  /** Artifacts the agent produced (#60). */
+  artifacts?: AgentArtifact[]
 }
 
 /** What a tool can touch (Tools manager, issue #30). */

@@ -21,6 +21,9 @@ from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 from uuid import uuid4
 
+from agent.execution.context import (
+    current_execution_id, current_run_id, current_task_id,
+)
 from agent.tools.registry import file_matches
 from agent.tools.web_tools import WebTools
 from search.errors import RetrievalError
@@ -180,20 +183,50 @@ async def document_create(args: dict[str, Any], ctx: AdapterContext) -> dict[str
     root.mkdir(parents=True, exist_ok=True)
     artifact_id = f"artifact:{uuid4().hex}"
     safe_title = args["title"].replace(" ", "_")[:60]
+    # Every artifact owns its file: a same-titled report must never overwrite an
+    # earlier one, nor delete it when this run is cancelled or pruned (#60).
     path = root / f"{safe_title}.md"
-    path.write_text(args["content"], encoding="utf-8")
+    suffix = 2
+    while True:
+        try:
+            with path.open("x", encoding="utf-8") as handle:
+                handle.write(args["content"])
+            break
+        except FileExistsError:
+            path = root / f"{safe_title}-{suffix}.md"
+            suffix += 1
+    # The row starts pending: a roster only links it once the gateway records
+    # a succeeded receipt, and a cancelled execution can delete it cleanly (#60).
     ctx.repos.artifacts.register(
         artifact_id=artifact_id,
         path=str(path),
         media_type="text/markdown",
         title=args["title"],
         request_id=None,
+        task_id=current_task_id.get(),
+        execution_id=current_execution_id.get(),
+        owner_run_id=current_run_id.get(),
+        status="pending",
     )
+    removed = ctx.repos.artifacts.prune()
+    for row in removed:
+        _safe_unlink(Path(row["path"]), approved)
     return {
         "artifact_id": artifact_id,
         "path": str(path),
+        "title": args["title"],
         "receipt": None,
     }
+
+
+def _safe_unlink(path: Path, approved: list[Path]) -> None:
+    """Delete a managed file only inside approved roots; never follow outside."""
+    if not _within_approved_roots(path, approved):
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def _web_output(result: SearchWebToolResponse | FetchPageToolResponse | SearchErrorResponse) -> dict:

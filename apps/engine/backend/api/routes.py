@@ -83,7 +83,8 @@ class ApiRuntime:
         engine = CoreEngine(settings, desktop_bridge=bridge)
         # The user's stored settings choices outrank env defaults on every boot.
         apply_persisted_engine_settings(engine)
-        roster = AgentRoster(hub)
+        roster = AgentRoster(hub, engine.repos)
+        engine.gateway.set_artifact_observer(roster.artifacts_changed)
         engine.worker.add_listener(roster.on_worker)
         runs = RunManager(engine, hub, roster)
         # One engine-side scheduler (#59); duties are its first consumer.
@@ -227,6 +228,43 @@ def create_v1_router(get_runtime: Callable[[], ApiRuntime]) -> APIRouter:
         if session_id is not None and not _is_uuid(session_id):
             return _error(400, "INVALID_INPUT", "session_id must be a UUID")
         return {"agents": get_runtime().roster.list(session_id)}
+
+    @router.get("/agent-policies")
+    async def list_agent_policies() -> dict[str, Any]:
+        return {"policies": get_runtime().engine.repos.agent_tool_policies.get_all()}
+
+    @router.put("/agent-policies/{agent_role}")
+    async def put_agent_policy(agent_role: str, body: dict[str, Any]):
+        if not agent_role or len(agent_role) > 64:
+            return _error(400, "INVALID_INPUT", "agent_role must be 1-64 chars")
+        denied_tools = body.get("denied_tools")
+        denied_groups = body.get("denied_capability_groups")
+        if denied_tools is not None and not (isinstance(denied_tools, list) and all(isinstance(x, str) for x in denied_tools)):
+            return _error(400, "INVALID_INPUT", "denied_tools must be a list of strings")
+        if denied_groups is not None and not (isinstance(denied_groups, list) and all(isinstance(x, str) for x in denied_groups)):
+            return _error(400, "INVALID_INPUT", "denied_capability_groups must be a list of strings")
+        denied_arguments = body.get("denied_arguments")
+        if denied_arguments is not None:
+            if not isinstance(denied_arguments, list):
+                return _error(400, "INVALID_INPUT", "denied_arguments must be a list of rules")
+            for rule in denied_arguments:
+                if not isinstance(rule, dict) or not isinstance(rule.get("field"), str) or not rule["field"]:
+                    return _error(400, "INVALID_INPUT", "each denied_arguments rule needs a field")
+                if not any(key in rule for key in ("equals", "prefix", "contains")):
+                    return _error(400, "INVALID_INPUT", "each denied_arguments rule needs equals, prefix, or contains")
+        runtime = get_runtime()
+        saved = runtime.engine.repos.agent_tool_policies.set(
+            agent_role,
+            denied_tools=denied_tools,
+            denied_capability_groups=denied_groups,
+            denied_arguments=denied_arguments,
+        )
+        runtime.engine.repos.audit.append(
+            "agent_policy_changed", None, None,
+            {"agent_role": agent_role, "policy": saved},
+        )
+        runtime.roster.publish_policies()
+        return {"role": agent_role, "policy": saved}
 
     # -- Roster verbs (#57): the per-agent command surface. ----------------
 

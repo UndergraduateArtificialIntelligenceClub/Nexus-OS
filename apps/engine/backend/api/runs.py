@@ -296,7 +296,8 @@ class RunManager:
                                     f"{agent_id} cancelled by the user" if adopted
                                     else "cancel approved")
         self._engine.repos.tasks.set_status(agent_id, "skipped")
-        self._roster.task_cancelled(agent_id)
+        from api.artifact_cleanup import cleanup_task_artifacts
+        cleanup_task_artifacts(self._engine, self._roster, agent_id)
         return record
 
     # ------------------------------------------------------------------
@@ -758,6 +759,8 @@ class RunManager:
         record.approval_id = None
         record.pending_verb = None
         self._touch(record, status="cancelled")
+        from api.artifact_cleanup import cleanup_run_artifacts
+        cleanup_run_artifacts(self._engine, self._roster, record.run_id)
         if record.request_ids:
             self._engine.repos.requests.set_status(record.request_ids[-1], "cancelled")
         self._set_state(record, AgentState.idle)

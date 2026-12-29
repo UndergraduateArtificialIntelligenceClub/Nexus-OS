@@ -25,12 +25,16 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
 from api.events import AgentStatus, EventType
 from api.hub import SessionHub
 from api.ui_bridge import current_run_id, current_session_id
 from schemas.contracts import AgentResult, AgentResultStatus, TaskPacket, utc_now_iso
+
+# Artifacts exposed per roster row (#60); bounded by the repository too.
+MAX_ROW_ARTIFACTS = 10
 
 SUPERVISOR_ROLE = "supervisor"
 DUTY_ROLE = "duty"
@@ -75,6 +79,8 @@ class AgentRecord:
     updated_at: str = field(default_factory=utc_now_iso)
     #: Duty rows only: schedule, next run, missed-run policy (#59).
     duty: Optional[dict[str, Any]] = None
+    #: Repositories for reading confirmed artifacts + per-agent permissions.
+    repos: Any = None
 
     def view(self) -> dict[str, Any]:
         """Wire shape for ``agent.updated`` and ``GET /api/v1/agents``."""
@@ -90,18 +96,57 @@ class AgentRecord:
         }
         if self.duty is not None:
             view["duty"] = dict(self.duty)
+        if self.repos is not None:
+            policy = self.repos.agent_tool_policies.get(self.role)
+            view["permissions"] = {
+                "denied_tools": policy.get("denied_tools", []),
+                "denied_capability_groups": policy.get("denied_capability_groups", []),
+                "denied_arguments": policy.get("denied_arguments", []),
+            }
+            artifacts = self._artifacts()
+            view["artifacts"] = [
+                {
+                    "artifact_id": row["artifact_id"],
+                    "path": row["path"],
+                    "title": row.get("title") or Path(row["path"]).name,
+                    "media_type": row.get("media_type"),
+                }
+                for row in artifacts
+            ]
         return view
+
+    def _artifacts(self) -> list[dict[str, Any]]:
+        """Confirmed files this agent produced (#60), bounded and never pending."""
+        if self.repos is None or self.role == DUTY_ROLE:
+            return []
+        if self.role == SUPERVISOR_ROLE:
+            if not self.owner_run_id:
+                return []
+            return self.repos.artifacts.list_for_run(self.owner_run_id, MAX_ROW_ARTIFACTS)
+        return self.repos.artifacts.list_for_task(self.agent_id, MAX_ROW_ARTIFACTS)
 
 
 class AgentRoster:
-    def __init__(self, hub: SessionHub) -> None:
+    def __init__(self, hub: SessionHub, repos: Any = None) -> None:
         self._hub = hub
+        self._repos = repos
         self._agents: OrderedDict[str, AgentRecord] = OrderedDict()
         self._listeners: list[Callable[[dict[str, Any]], None]] = []
 
     def add_listener(self, listener: Callable[[dict[str, Any]], None]) -> None:
         """Hear every published row (the duty service mirrors its runs)."""
         self._listeners.append(listener)
+
+    def artifacts_changed(self, agent_id: str) -> None:
+        """Publish the row's new confirmed artifact list (#60)."""
+        record = self._agents.get(agent_id)
+        if record is not None:
+            self._publish(record)
+
+    def publish_policies(self) -> None:
+        """Re-publish rows after a Tools manager policy edit (#61)."""
+        for record in list(self._agents.values()):
+            self._publish(record)
 
     # ------------------------------------------------------------------
     # Reads
@@ -179,7 +224,7 @@ class AgentRoster:
         if record is None:
             record = AgentRecord(agent_id=agent_id, role=DUTY_ROLE, label=label,
                                  status=status.value, owner_run_id=run_id, session_id=None,
-                                 last_activity=activity, duty=dict(duty))
+                                 last_activity=activity, duty=dict(duty), repos=self._repos)
             self._agents[agent_id] = record
         else:
             if (record.status, record.label, record.last_activity, record.owner_run_id,
@@ -232,6 +277,7 @@ class AgentRoster:
                 agent_id=agent_id, role=role, label=label, status=status.value,
                 owner_run_id=run_id, session_id=session_id,
                 last_activity=_clip(activity, _ACTIVITY_CHARS),
+                repos=self._repos,
             )
             self._publish(self._agents[agent_id])
             return

@@ -11,6 +11,8 @@ import {
 } from 'react'
 import type { AppProps } from '@/apps/types'
 import { sizeDims } from '@/wm/layout'
+import { DesktopContext } from '@/wm/desktopStore'
+import { requestOpenInFiles } from '@/apps/filesLink'
 import { useSharedRosterSource } from '@/shell/agent/rosterContext'
 import type {
   AgentCommandVerb,
@@ -356,7 +358,26 @@ const RosterRow = memo(function RosterRow({
   )
 })
 
+const GROUP_LABEL: Record<string, string> = { 'network.web': 'network' }
+
+/** Read-only summary of the agent's narrowed tools (#61); editing is in Tools. */
+function permissionSummary(row: AgentRow): string[] {
+  const perms = row.permissions
+  if (!perms) return []
+  const groups = (perms.denied_capability_groups ?? [])
+    .map((group) => GROUP_LABEL[group] ?? group.split('.').pop() ?? group)
+  const args = (perms.denied_arguments ?? []).map((rule) =>
+    `${rule.field} on ${rule.tool_id ?? 'any tool'}`)
+  return [...groups, ...perms.denied_tools, ...args]
+}
+
 function AgentDetail({ row, frozen }: { row: AgentRow; frozen: boolean }) {
+  const desktop = useContext(DesktopContext)
+  const denied = permissionSummary(row)
+  const openArtifact = (path: string) => {
+    requestOpenInFiles(path)
+    desktop?.open('files')
+  }
   return (
     <section
       className="w-agents-detail"
@@ -384,6 +405,29 @@ function AgentDetail({ row, frozen }: { row: AgentRow; frozen: boolean }) {
         <dt>run</dt>
         <dd>{row.runId ?? '—'}</dd>
         {row.duty ? <DutyFacts duty={row.duty} /> : null}
+        <dt>permissions</dt>
+        <dd data-testid="agents-permissions">
+          {denied.length === 0 ? 'no restrictions' : denied.join(', ')}
+        </dd>
+        <dt>artifacts</dt>
+        <dd data-testid="agents-artifacts">
+          {row.artifacts.length === 0 ? 'none' : (
+            <div className="w-agents-artifacts">
+              {row.artifacts.map((artifact) => (
+                <button
+                  key={artifact.artifact_id}
+                  type="button"
+                  className="w-agents-artifact"
+                  data-path={artifact.path}
+                  title={`open ${artifact.path} in Files`}
+                  onClick={() => openArtifact(artifact.path)}
+                >
+                  {artifact.title || artifact.path.split(/[\\/]/).pop() || artifact.path}
+                </button>
+              ))}
+            </div>
+          )}
+        </dd>
       </dl>
 
       <p className="w-agents-note">rows speak the engine's word · verbs do only what the engine can perform</p>

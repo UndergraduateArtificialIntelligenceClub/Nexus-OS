@@ -8,8 +8,10 @@ import { createEngineClient } from '@/shell/agent/engineClient'
 import { engineSessionId } from '@/shell/agent/engineSession'
 import { publishRosterAggregate, type RosterDressing } from '@/shell/events/bus'
 import type {
+  AgentArtifact,
   AgentCommandVerb,
   AgentIdentity,
+  AgentPermissions,
   AgentStatus,
   DutySchedule,
   Interrupt,
@@ -48,6 +50,10 @@ export interface AgentRow {
   updatedAt: number
   /** Scheduled duties only (#59). */
   duty: RowDuty | null
+  /** Read-only per-agent tool narrowing (#61). */
+  permissions: AgentPermissions | null
+  /** Artifacts the agent produced (#60). */
+  artifacts: AgentArtifact[]
 }
 
 /** A duty row's schedule, as the engine reports it (#59). */
@@ -164,6 +170,8 @@ export function toRow(agent: AgentIdentity): AgentRow {
           lastRunAt: agent.duty.last_run_at ? Date.parse(agent.duty.last_run_at) : null,
         }
       : null,
+    permissions: agent.permissions ?? null,
+    artifacts: agent.artifacts ?? [],
   }
 }
 
@@ -175,6 +183,12 @@ const sameDuty = (a: RowDuty | null, b: RowDuty | null) =>
     a.schedule.kind === b.schedule.kind &&
     a.schedule.at === b.schedule.at)
 
+const sameArtifacts = (a: AgentRow['artifacts'], b: AgentRow['artifacts']) =>
+  a.length === b.length && a.every((x, i) => x.artifact_id === b[i]?.artifact_id && x.path === b[i]?.path)
+
+const samePermissions = (a: AgentPermissions | null, b: AgentPermissions | null) =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
+
 const sameRow = (a: AgentRow, b: AgentRow) =>
   a.status === b.status &&
   a.activity === b.activity &&
@@ -182,7 +196,9 @@ const sameRow = (a: AgentRow, b: AgentRow) =>
   a.updatedAt === b.updatedAt &&
   a.label === b.label &&
   a.runId === b.runId &&
-  sameDuty(a.duty, b.duty)
+  sameDuty(a.duty, b.duty) &&
+  sameArtifacts(a.artifacts, b.artifacts) &&
+  samePermissions(a.permissions, b.permissions)
 
 /**
  * Upsert by agent id. Returns the same array when nothing changed, and keeps
@@ -618,6 +634,26 @@ export function fixtureAgents(now = Date.now()): AgentIdentity[] {
     },
   })
 
+  // Dummy data for #60/#61: permissions are read-only on the row, and artifact
+  // paths point at files that exist in the Files viewer's own fixture tree.
+  const restricted: AgentPermissions = {
+    denied_tools: ['open_application'],
+    denied_capability_groups: ['network.web'],
+    denied_arguments: [],
+  }
+  const reportArtifact: AgentArtifact = {
+    artifact_id: 'artifact:research-report',
+    path: 'fixture://artifacts/research-report.md',
+    title: 'Research report',
+    media_type: 'text/markdown',
+  }
+  const summaryArtifact: AgentArtifact = {
+    artifact_id: 'artifact:run-summary',
+    path: 'fixture://artifacts/run-summary.txt',
+    title: 'Run summary',
+    media_type: 'text/plain',
+  }
+
   return [
     agent('supervisor:run-sync', 'supervisor', 'supervisor', 'error', 62, 'run-sync', 'source unreachable'),
     agent('task:req-sync:fetch', 'discovery', 'fetch the sync source', 'error', 62, 'run-sync', 'source unreachable'),
@@ -631,16 +667,26 @@ export function fixtureAgents(now = Date.now()): AgentIdentity[] {
       'run-research', 'found three sources'),
     agent('task:req-research:read', 'knowledge', 'read and summarize three sources', 'running', 60,
       'run-research', 'read and summarize three sources'),
-    agent('task:req-research:save', 'desktop', 'save the summary to notes', 'idle', 134, 'run-research', 'planned'),
+    {
+      ...agent('task:req-research:save', 'desktop', 'save the summary to notes', 'idle', 134, 'run-research', 'planned'),
+      permissions: restricted,
+      artifacts: [reportArtifact, summaryArtifact],
+    },
     agent('supervisor:run-digest', 'supervisor', 'supervisor', 'paused', 20, 'run-digest', 'paused by the user'),
     agent('task:req-digest:purge', 'desktop', 'purge the old cache files', 'idle', 500, 'run-digest', 'planned'),
     agent('supervisor:run-report', 'supervisor', 'supervisor', 'waiting', 75, 'run-report',
       'Allow document_create (reversible_write) targeting workspace:teapot-warmers'),
-    agent('task:req-report:report', 'knowledge', 'Create report: teapot warmers', 'waiting', 75, 'run-report',
-      'Allow document_create (reversible_write) targeting workspace:teapot-warmers'),
+    {
+      ...agent('task:req-report:report', 'knowledge', 'Create report: teapot warmers', 'waiting', 75, 'run-report',
+        'Allow document_create (reversible_write) targeting workspace:teapot-warmers'),
+      permissions: restricted,
+    },
     agent('supervisor:run-tidy', 'supervisor', 'supervisor', 'done', 310, 'run-tidy', 'tidied the downloads folder'),
-    agent('task:req-tidy:direct', 'desktop', 'tidy the downloads folder', 'done', 280, 'run-tidy',
-      'moved 12 stale files to the archive'),
+    {
+      ...agent('task:req-tidy:direct', 'desktop', 'tidy the downloads folder', 'done', 280, 'run-tidy',
+        'moved 12 stale files to the archive'),
+      artifacts: [summaryArtifact],
+    },
     // Scheduled duties (#59): standing rows, idle between runs.
     duty('morning', 'morning-brief', '08:00', null, 'daily at 08:00'),
     duty('nightly', 'nightly-sync', '07:00', 'run-nightly', 'last run done: synced 42 notes'),

@@ -168,7 +168,11 @@ CREATE TABLE IF NOT EXISTS knowledge_artifacts (
   media_type TEXT NOT NULL,
   title TEXT,
   request_id TEXT,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  task_id TEXT,
+  execution_id TEXT,
+  owner_run_id TEXT,
+  status TEXT NOT NULL DEFAULT 'confirmed'
 );
 
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -186,6 +190,18 @@ CREATE TABLE IF NOT EXISTS audit_events (
 CREATE TABLE IF NOT EXISTS tool_policy_overrides (
   tool_id TEXT PRIMARY KEY,
   require_approval INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Per-agent tool access narrowing (issue #61). Deny-lists only: an agent role
+-- may be denied tools/capability groups the global policy would otherwise
+-- allow. The ExecutionGateway enforces this on every tool call at call time;
+-- removing an allow never happens here, only narrowing.
+CREATE TABLE IF NOT EXISTS agent_tool_policies (
+  agent_role TEXT PRIMARY KEY,
+  denied_tools TEXT NOT NULL DEFAULT '[]',
+  denied_capability_groups TEXT NOT NULL DEFAULT '[]',
+  denied_arguments TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
 );
 
