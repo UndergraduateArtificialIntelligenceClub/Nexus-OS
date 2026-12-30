@@ -21,6 +21,18 @@
       ],
       "cursor": null,
       "notice": "One provider timed out."
+    },
+    { "kind": "weather", "location": "Vancouver", "temperature": "18°C", "feels_like": "17°C", "condition": "Partly Cloudy", "humidity": "58%", "wind": "14 km/h", "units": "m", "source": "wttr.in" },
+    {
+      "kind": "briefing",
+      "generated_at": "2026-01-01T09:00:00Z",
+      "location": "Vancouver",
+      "weather": { "available": true, "location": "Vancouver", "temperature": "18°C", "feels_like": "17°C", "condition": "Partly Cloudy", "humidity": "58%", "wind": "14 km/h", "units": "m", "source": "wttr.in" },
+      "calendar": { "available": true, "events": [{ "title": "Standup", "detail": "10:00 AM" }] },
+      "mail": { "available": false, "unread_count": 0, "messages": [], "note": "Not connected" },
+      "summary": "Weather (Vancouver): 18°C",
+      "spoken_narrative": "Good morning.",
+      "sources": ["wttr.in", "calendar"]
     }
   ],
   "invalid": [
@@ -30,6 +42,8 @@
     { "kind": "image", "src": "https://example.org/a.png" },
     { "kind": "article", "title": "T", "blocks": [{ "kind": "heading", "level": 4, "text": "x" }], "evidenceRefs": [] },
     { "kind": "article", "title": "T", "blocks": [], "evidenceRefs": "https://example.org" },
-    { "kind": "search", "query": "q", "results": [{ "title": "t", "url": "https://e.com" }] }
+    { "kind": "search", "query": "q", "results": [{ "title": "t", "url": "https://e.com" }] },
+    { "kind": "weather", "location": "Vancouver" },
+    { "kind": "briefing", "summary": "Weather: unavailable" }
   ]
 }

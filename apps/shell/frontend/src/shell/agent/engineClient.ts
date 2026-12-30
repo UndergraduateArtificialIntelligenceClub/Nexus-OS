@@ -11,6 +11,7 @@
 import type {
   AgentCommandVerb,
   AgentIdentity,
+  AgentPermissions,
   ApiError,
   CreateRunBody,
   EngineTool,
@@ -249,6 +250,16 @@ export function createEngineClient(options: EngineClientOptions = {}) {
       request<{ tool: EngineTool }>('PATCH', `/tools/${encodeURIComponent(toolId)}`, {
         require_approval: requireApproval,
       }).then((body) => body.tool),
+
+    /** Per-agent tool narrowing (#61), keyed by agent role. */
+    listAgentPolicies: () =>
+      request<{ policies: Record<string, AgentPermissions> }>('GET', '/agent-policies')
+        .then((body) => body.policies),
+
+    putAgentPolicy: (agentRole: string, policy: AgentPermissions) =>
+      request<{ policy: AgentPermissions }>(
+        'PUT', `/agent-policies/${encodeURIComponent(agentRole)}`, policy,
+      ).then((body) => body.policy),
 
     /** Call on every layout change; re-sent automatically after a reconnect. */
     pushWmState: (state: WmState) => {

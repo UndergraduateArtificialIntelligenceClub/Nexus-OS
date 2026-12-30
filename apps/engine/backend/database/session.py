@@ -61,6 +61,13 @@ class SessionManager:
                 connection.execute(text(statement))
             _ensure_column(connection, "tasks", "priority",
                            "INTEGER NOT NULL DEFAULT 5")
+            _ensure_column(connection, "knowledge_artifacts", "task_id", "TEXT")
+            _ensure_column(connection, "knowledge_artifacts", "execution_id", "TEXT")
+            _ensure_column(connection, "knowledge_artifacts", "owner_run_id", "TEXT")
+            _ensure_column(connection, "knowledge_artifacts", "status",
+                           "TEXT NOT NULL DEFAULT 'confirmed'")
+            _ensure_column(connection, "agent_tool_policies", "denied_arguments",
+                           "TEXT NOT NULL DEFAULT '[]'")
         self._initialized = True
 
     def ensure_initialized(self) -> None:

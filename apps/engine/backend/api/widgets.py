@@ -15,12 +15,14 @@ from pydantic import BaseModel, ValidationError
 
 from schemas.widgets import (
     ArticleWidget,
+    BriefingWidget,
     HeadingBlock,
     ImageWidget,
     ParagraphBlock,
     SearchHit,
     SearchWidget,
     VideoWidget,
+    WeatherWidget,
     to_wire,
 )
 
@@ -40,6 +42,7 @@ def widgets_from_observations(
 ) -> list[dict[str, Any]]:
     """Wire widgets for one run, from its ``(adapter, output)`` pairs in order.
 
+    The newest daily briefing comes first, else the newest weather report.
     At most one article: the newest created document, else the newest fetched
     page. Every search page gets a widget; when there is no article, a page may
     also yield one inferred media widget.
@@ -49,6 +52,14 @@ def widgets_from_observations(
         if adapter and output:
             outputs.setdefault(adapter, []).append(output)
 
+    briefings = outputs.get("python.daily_briefing", [])
+    reports = outputs.get("python.weather_report", [])
+    briefing = None
+    if briefings:
+        briefing = _build(lambda: BriefingWidget(kind="briefing", **briefings[-1]))
+    if briefing is None and reports:
+        briefing = _build(lambda: WeatherWidget(kind="weather", **reports[-1]))
+
     documents = outputs.get("python.document_create", [])
     pages = outputs.get("python.fetch_page", [])
     article = None
@@ -57,12 +68,23 @@ def widgets_from_observations(
     if article is None and pages:
         article = _build(lambda: article_widget(pages[-1]))
 
-    widgets = [article]
+    widgets = [briefing, article]
     for page in outputs.get("python.search_web", []):
         widgets.append(_build(lambda: search_widget(page)))
         if article is None:
             widgets.append(_build(lambda: infer_media_widget(page["query"], page["results"])))
     return [widget for widget in widgets if widget is not None]
+
+
+def speech_for_widgets(widgets: Iterable[dict[str, Any]], speech: str) -> str:
+    """What to say for a run: a briefing or weather widget is read out, else ``speech``."""
+    for widget in widgets:
+        if widget["kind"] == "briefing":
+            return widget["spoken_narrative"] or speech
+        if widget["kind"] == "weather":
+            return (f"In {widget['location']}, it is currently "
+                    f"{widget['temperature']} and {widget['condition'].lower()}.")
+    return speech
 
 
 def _build(producer: Callable[[], Optional[BaseModel]]) -> Optional[dict[str, Any]]:

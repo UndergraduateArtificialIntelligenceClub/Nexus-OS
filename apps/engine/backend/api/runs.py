@@ -52,7 +52,7 @@ from api.events import (
 )
 from api.hub import SessionHub
 from api.ui_bridge import current_run_id, current_session_id
-from api.widgets import widgets_from_observations
+from api.widgets import speech_for_widgets, widgets_from_observations
 from schemas.contracts import (
     AgentResultStatus,
     ApprovalRequest,
@@ -297,7 +297,8 @@ class RunManager:
                                     f"{agent_id} cancelled by the user" if adopted
                                     else "cancel approved")
         self._engine.repos.tasks.set_status(agent_id, "skipped")
-        self._roster.task_cancelled(agent_id)
+        from api.artifact_cleanup import cleanup_task_artifacts
+        cleanup_task_artifacts(self._engine, self._roster, agent_id)
         return record
 
     # ------------------------------------------------------------------
@@ -669,15 +670,16 @@ class RunManager:
                     observations.append((detail.get("adapter"), detail.get("output")))
         widgets = widgets_from_observations(
             observations, speech=result.response_text, evidence_refs=result.evidence_refs)
-        record.response = {"speech": result.response_text, "widgets": widgets}
+        speech_text = speech_for_widgets(widgets, result.response_text)
+        record.response = {"speech": speech_text, "widgets": widgets}
         self._touch(record, status="completed")
         self._publish(record, EventType.run_response, dict(record.response))
         # Diagram step 22: speaking -> idle (the shell times it to playback).
-        if result.response_text:
+        if speech_text:
             self._set_state(record, AgentState.speaking)
         self._set_state(record, AgentState.idle)
         self._roster.run_finished(record.run_id, AgentStatus.done,
-                                  result.response_text or "completed")
+                                  speech_text or "completed")
         self._publish(record, EventType.run_completed, {"status": RunOutcome.ok.value})
 
     def _fail(self, record: RunRecord, code: str, message: str) -> None:
@@ -699,6 +701,8 @@ class RunManager:
         record.approval_id = None
         record.pending_verb = None
         self._touch(record, status="cancelled")
+        from api.artifact_cleanup import cleanup_run_artifacts
+        cleanup_run_artifacts(self._engine, self._roster, record.run_id)
         if record.request_ids:
             self._engine.repos.requests.set_status(record.request_ids[-1], "cancelled")
         self._set_state(record, AgentState.idle)

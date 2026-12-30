@@ -30,8 +30,15 @@ describe('fixture roster', () => {
     const agents = fixtureAgents(Date.parse(T0))
     const keys = ['agent_id', 'label', 'last_activity', 'owner_run_id', 'role', 'since', 'status', 'updated_at']
     for (const item of agents) {
-      // Duty rows (#59) add their schedule; every other row is the bare identity.
-      expect(Object.keys(item).sort()).toEqual(item.role === 'duty' ? [...keys, 'duty'].sort() : keys)
+      // Duty rows (#59) add their schedule; #60/#61 fixtures may also carry
+      // optional artifacts and read-only permissions on the bare identity.
+      const allowed = [
+        ...keys,
+        ...(item.role === 'duty' ? ['duty'] : []),
+        ...(item.permissions ? ['permissions'] : []),
+        ...(item.artifacts ? ['artifacts'] : []),
+      ].sort()
+      expect(Object.keys(item).sort()).toEqual(allowed)
     }
     const duties = agents.filter((item) => item.role === 'duty')
     expect(duties.map((item) => item.agent_id)).toEqual(['duty:morning', 'duty:nightly'])
@@ -159,6 +166,8 @@ describe('rows', () => {
       activity: 'planned',
       updatedAt: Date.parse(T1),
       duty: null,
+      permissions: null,
+      artifacts: [],
     })
   })
 

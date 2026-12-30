@@ -1,12 +1,13 @@
 """Widget contract (#42): the shell's runWidgets.test.ts checks the same fixture."""
 
+import asyncio
 import json
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
-from api.widgets import widgets_from_observations
+from api.widgets import speech_for_widgets, widgets_from_observations
 from schemas.widgets import WIDGET_ADAPTER, to_wire
 
 FIXTURE = Path(__file__).resolve().parents[2] / "modules/ipc/fixtures/widgets.json"
@@ -76,6 +77,33 @@ def test_search_results_can_infer_a_media_widget(query, url, kind):
     assert [widget["kind"] for widget in build(page)] == ["search", kind]
     # A real article takes the slot instead.
     assert [widget["kind"] for widget in build(page, ("python.fetch_page", ARTICLE))] == ["article", "search"]
+
+
+def _output(kind):
+    payload = next(widget for widget in CASES["valid"] if widget["kind"] == kind)
+    return {key: value for key, value in payload.items() if key != "kind"}
+
+
+def test_weather_and_briefing_outputs_become_widgets_and_speech():
+    weather = ("python.weather_report", _output("weather"))
+    briefing = ("python.daily_briefing", _output("briefing"))
+    widgets = build(weather)
+    assert widgets == [{"kind": "weather", **weather[1]}]
+    assert speech_for_widgets(widgets, "x") == "In Vancouver, it is currently 18°C and partly cloudy."
+    # The briefing already covers the weather, and comes before an article.
+    widgets = build(weather, ("python.fetch_page", ARTICLE), briefing)
+    assert [widget["kind"] for widget in widgets] == ["briefing", "article"]
+    assert speech_for_widgets(widgets, "x") == "Good morning."
+    assert speech_for_widgets(build(("python.fetch_page", ARTICLE)), "x") == "x"
+
+
+@pytest.mark.parametrize("include", [True, False])
+def test_real_briefing_output_fits_the_contract(include, monkeypatch):
+    from agent.execution.adapters import daily_briefing
+    monkeypatch.setenv("NEXUS_WEATHER_MODE", "fixtures")
+    args = {f"include_{part}": include for part in ("weather", "calendar", "mail")}
+    output = asyncio.run(daily_briefing(args, None))
+    assert build(("python.daily_briefing", output)) == [{"kind": "briefing", **output}]
 
 
 def test_adapters_without_a_producer_make_no_widget():

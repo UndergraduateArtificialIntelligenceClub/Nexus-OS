@@ -54,13 +54,14 @@ class Repositories:
         self.audit = AuditRepository(sm)
         self.workspaces = WorkspaceRepository(sm)
         self.tool_overrides = ToolOverrideRepository(sm)
+        self.agent_tool_policies = AgentToolPolicyRepository(sm)
         self.settings_overrides = SettingsRepository(sm)
         self.scheduled_jobs = ScheduledJobRepository(sm)
         for repo in (self.sessions, self.requests, self.tasks, self.agent_runs,
                      self.proposals, self.approvals, self.executions,
                      self.memory_proposals, self.memories, self.artifacts,
                      self.audit, self.workspaces, self.tool_overrides,
-                     self.settings_overrides, self.scheduled_jobs):
+                     self.agent_tool_policies, self.settings_overrides, self.scheduled_jobs):
             repo._repos = self
 
     def audit_event(
@@ -411,6 +412,102 @@ class ToolOverrideRepository(BaseRepository):
         self._exec("DELETE FROM tool_policy_overrides WHERE tool_id = :tid", {"tid": tool_id})
 
 
+class AgentToolPolicyRepository(BaseRepository):
+    """Per-agent-role tool narrowing (``agent_tool_policies``, issue #61).
+
+    Deny-lists only: a role can be blocked from tools/capability groups the
+    global policy would otherwise allow. The gateway reads this at call time on
+    every execution so changes apply to running work too. Absence means no
+    narrowing.
+    """
+
+    def get(self, agent_role: str) -> dict[str, list[Any]]:
+        row = self._fetch_one(
+            "SELECT denied_tools, denied_capability_groups, denied_arguments "
+            "FROM agent_tool_policies WHERE agent_role = :role",
+            {"role": agent_role},
+        )
+        if row is None:
+            return {"denied_tools": [], "denied_capability_groups": [], "denied_arguments": []}
+        return {
+            "denied_tools": _json_list(row.get("denied_tools")),
+            "denied_capability_groups": _json_list(row.get("denied_capability_groups")),
+            "denied_arguments": _json_rules(row.get("denied_arguments")),
+        }
+
+    def get_all(self) -> dict[str, dict[str, list[Any]]]:
+        rows = self._fetch_all(
+            "SELECT agent_role, denied_tools, denied_capability_groups, denied_arguments "
+            "FROM agent_tool_policies"
+        )
+        return {
+            row["agent_role"]: {
+                "denied_tools": _json_list(row.get("denied_tools")),
+                "denied_capability_groups": _json_list(row.get("denied_capability_groups")),
+                "denied_arguments": _json_rules(row.get("denied_arguments")),
+            }
+            for row in rows
+        }
+
+    def set(self, agent_role: str, *, denied_tools: list[str] | None = None,
+            denied_capability_groups: list[str] | None = None,
+            denied_arguments: list[dict[str, Any]] | None = None) -> dict[str, list[Any]]:
+        current = self.get(agent_role)
+        if denied_tools is not None:
+            current["denied_tools"] = sorted(set(denied_tools))
+        if denied_capability_groups is not None:
+            current["denied_capability_groups"] = sorted(set(denied_capability_groups))
+        if denied_arguments is not None:
+            current["denied_arguments"] = denied_arguments
+        self._exec(
+            """
+            INSERT INTO agent_tool_policies
+              (agent_role, denied_tools, denied_capability_groups, denied_arguments, updated_at)
+            VALUES (:role, :tools, :groups, :args, :ts)
+            ON CONFLICT(agent_role) DO UPDATE SET
+              denied_tools = excluded.denied_tools,
+              denied_capability_groups = excluded.denied_capability_groups,
+              denied_arguments = excluded.denied_arguments,
+              updated_at = excluded.updated_at
+            """,
+            {
+                "role": agent_role,
+                "tools": _json(current["denied_tools"]),
+                "groups": _json(current["denied_capability_groups"]),
+                "args": _json(current["denied_arguments"]),
+                "ts": utc_now_iso(),
+            },
+        )
+        return current
+
+    def clear(self, agent_role: str) -> None:
+        self._exec("DELETE FROM agent_tool_policies WHERE agent_role = :role", {"role": agent_role})
+
+
+def _json_rules(value: Any) -> list[dict[str, Any]]:
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [item for item in parsed if isinstance(item, dict)]
+
+
+def _json_list(value: Any) -> list[str]:
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value) if isinstance(value, str) else value
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(parsed, list):
+        return []
+    return [str(item) for item in parsed if isinstance(item, str)]
+
+
 class SettingsRepository(BaseRepository):
     """User settings overrides (``engine_settings``).
 
@@ -623,22 +720,122 @@ class MemoryRepository(BaseRepository):
 
 
 class ArtifactRepository(BaseRepository):
+    """Registered artifacts (M5) and their roster linkage (#60).
+
+    ``status`` is ``pending`` from the moment an adapter writes a file until
+    the gateway records a succeeded receipt. A canceled/failed execution can
+    then delete its pending row and the file it wrote, leaving no orphaned
+    reference on a roster row. The list exposed to a row is bounded by
+    ``MAX_ARTIFACTS_PER_OWNER`` and pruned on registration.
+    """
+
+    MAX_ARTIFACTS_PER_OWNER = 10
+
     def register(
-        self, artifact_id: str, path: str, media_type: str, title: str, request_id: Optional[str]
+        self, artifact_id: str, path: str, media_type: str, title: str, request_id: Optional[str],
+        *, task_id: Optional[str] = None, execution_id: Optional[str] = None,
+        owner_run_id: Optional[str] = None, status: str = "confirmed",
     ) -> None:
         self._exec(
             """
             INSERT OR REPLACE INTO knowledge_artifacts
-              (artifact_id, path, media_type, title, request_id, created_at)
-            VALUES (:aid, :path, :media_type, :title, :rid, :ts)
+              (artifact_id, path, media_type, title, request_id, created_at,
+               task_id, execution_id, owner_run_id, status)
+            VALUES (:aid, :path, :media_type, :title, :rid, :ts, :tid, :eid, :run, :status)
             """,
-            {"aid": artifact_id, "path": path, "media_type": media_type, "title": title, "rid": request_id, "ts": utc_now_iso()},
+            {
+                "aid": artifact_id, "path": path, "media_type": media_type,
+                "title": title, "rid": request_id, "ts": utc_now_iso(),
+                "tid": task_id, "eid": execution_id, "run": owner_run_id,
+                "status": status,
+            },
         )
 
     def get(self, artifact_id: str) -> Optional[dict[str, Any]]:
         return self._fetch_one(
             "SELECT * FROM knowledge_artifacts WHERE artifact_id = :aid", {"aid": artifact_id}
         )
+
+    def list_for_task(self, task_id: str, limit: int = MAX_ARTIFACTS_PER_OWNER) -> list[dict[str, Any]]:
+        return self._fetch_all(
+            "SELECT * FROM knowledge_artifacts WHERE task_id = :tid AND status = 'confirmed' "
+            "ORDER BY created_at DESC, rowid DESC LIMIT :limit",
+            {"tid": task_id, "limit": limit},
+        )
+
+    def list_for_run(self, owner_run_id: str, limit: int = MAX_ARTIFACTS_PER_OWNER) -> list[dict[str, Any]]:
+        return self._fetch_all(
+            "SELECT * FROM knowledge_artifacts WHERE owner_run_id = :run AND status = 'confirmed' "
+            "ORDER BY created_at DESC, rowid DESC LIMIT :limit",
+            {"run": owner_run_id, "limit": limit},
+        )
+
+    def confirm(self, execution_id: str) -> None:
+        self._exec(
+            "UPDATE knowledge_artifacts SET status = 'confirmed' WHERE execution_id = :eid",
+            {"eid": execution_id},
+        )
+
+    def drop_pending(self, execution_id: str) -> list[str]:
+        """Return pending paths so the caller can remove the files too."""
+        rows = self._fetch_all(
+            "SELECT path FROM knowledge_artifacts WHERE execution_id = :eid AND status = 'pending'",
+            {"eid": execution_id},
+        )
+        self._exec(
+            "DELETE FROM knowledge_artifacts WHERE execution_id = :eid AND status = 'pending'",
+            {"eid": execution_id},
+        )
+        return [row["path"] for row in rows]
+
+    def drop_for_run(self, owner_run_id: str) -> list[str]:
+        """Remove every artifact reference owned by a cancelled run (#60)."""
+        rows = self._fetch_all(
+            "SELECT path FROM knowledge_artifacts WHERE owner_run_id = :run",
+            {"run": owner_run_id},
+        )
+        self._exec(
+            "DELETE FROM knowledge_artifacts WHERE owner_run_id = :run",
+            {"run": owner_run_id},
+        )
+        return [row["path"] for row in rows]
+
+    def drop_for_task(self, task_id: str) -> list[str]:
+        """Remove every artifact reference owned by a cancelled task (#60)."""
+        rows = self._fetch_all(
+            "SELECT path FROM knowledge_artifacts WHERE task_id = :tid",
+            {"tid": task_id},
+        )
+        self._exec(
+            "DELETE FROM knowledge_artifacts WHERE task_id = :tid",
+            {"tid": task_id},
+        )
+        return [row["path"] for row in rows]
+
+    def prune(self, limit: int = MAX_ARTIFACTS_PER_OWNER) -> list[dict[str, Any]]:
+        """Retention policy: keep at most ``limit`` confirmed artifacts per
+        (task, run) owner, delete the rest. Returns removed rows so the caller
+        can delete their files. Ownerless rows predate roster linkage and are
+        never pruned: they are the user's existing reports, not one agent's."""
+        groups = self._fetch_all(
+            "SELECT DISTINCT task_id, owner_run_id FROM knowledge_artifacts "
+            "WHERE task_id IS NOT NULL OR owner_run_id IS NOT NULL"
+        )
+        removed: list[dict[str, Any]] = []
+        for group in groups:
+            old = self._fetch_all(
+                "SELECT * FROM knowledge_artifacts "
+                "WHERE task_id IS :tid AND owner_run_id IS :run AND status = 'confirmed' "
+                "ORDER BY created_at DESC, rowid DESC",
+                {"tid": group["task_id"], "run": group["owner_run_id"]},
+            )
+            for extra in old[limit:]:
+                removed.append(extra)
+                self._exec(
+                    "DELETE FROM knowledge_artifacts WHERE artifact_id = :aid",
+                    {"aid": extra["artifact_id"]},
+                )
+        return removed
 
 
 class WorkspaceRepository(BaseRepository):

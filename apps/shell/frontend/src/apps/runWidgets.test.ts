@@ -4,6 +4,7 @@ import { createDesktopStore, defaultDesktop } from '@/wm/desktopStore'
 import { setGridDensity } from '@/wm/layout'
 import { assertValidDesk } from '@/wm/testing/gridInvariants'
 import fixture from '../../../../../modules/ipc/fixtures/widgets.json'
+import { loadBriefingInbox } from './briefingInbox'
 import { getMedia, resetInboxForTests } from './mediaInbox'
 import { asWidget, showRunWidgets } from './runWidgets'
 
@@ -36,6 +37,14 @@ describe('showRunWidgets', () => {
     showRunWidgets(reply(valid(kind)), desk)
     expect(desk.find(appId)?.mode).toBe('widget')
     expect(getMedia(kind)).toEqual(valid(kind))
+    assertValidDesk(desk.getState(), kind)
+  })
+
+  it.each(['weather', 'briefing'] as const)('shows a %s payload in the Briefing widget', (kind) => {
+    const desk = emptyDesk()
+    showRunWidgets(reply(valid(kind)), desk)
+    expect(desk.find('briefing')?.mode).toBe('widget')
+    expect(loadBriefingInbox()[kind]).toEqual(valid(kind))
     assertValidDesk(desk.getState(), kind)
   })
 

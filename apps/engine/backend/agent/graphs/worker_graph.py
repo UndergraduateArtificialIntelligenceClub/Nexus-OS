@@ -29,6 +29,7 @@ from uuid import uuid4
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ConfigDict, Field
 
+from agent.execution.context import current_task_id
 from agent.execution.gateway import core_error
 from agent.agents.desktop import DesktopAgent
 from agent.agents.discovery import DiscoveryAgent
@@ -112,9 +113,13 @@ class TaskWorker:
         self, packet: TaskPacket, request_id: str, session_id: str
     ) -> WorkerRun:
         self._notify("started", packet, None)
-        state = await self._graph.ainvoke(
-            WorkerState(packet=packet, request_id=request_id, session_id=session_id)
-        )
+        token = current_task_id.set(packet.task_id)
+        try:
+            state = await self._graph.ainvoke(
+                WorkerState(packet=packet, request_id=request_id, session_id=session_id)
+            )
+        finally:
+            current_task_id.reset(token)
         self._notify("finished", packet, _val(state, "result"))
         return WorkerRun(
             result=_val(state, "result"),

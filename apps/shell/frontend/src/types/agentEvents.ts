@@ -41,6 +41,32 @@ export interface DutyInfo {
   last_run_at: string | null
 }
 
+/** Per-agent tool narrowing (#61), read-only in the roster. */
+export interface AgentPermissions {
+  denied_tools: string[]
+  denied_capability_groups: string[]
+  denied_arguments: Array<{
+    tool_id?: string
+    field: string
+    equals?: string
+    prefix?: string
+    contains?: string
+  }>
+}
+
+/** One agent role's tool narrowing, edited in the Tools manager (#61). */
+export interface AgentPolicy extends AgentPermissions {
+  agent_role: string
+}
+
+/** A file the agent produced (#60), as a path the engine actually wrote. */
+export interface AgentArtifact {
+  artifact_id: string
+  path: string
+  title: string
+  media_type?: string
+}
+
 /** One engine agent: `supervisor` per run, one worker per task, or one
  *  scheduled duty (#59). Contract: docs/agents-manager/agent-identity.md. */
 export interface AgentIdentity {
@@ -59,6 +85,10 @@ export interface AgentIdentity {
   updated_at: string
   /** Duty rows only. */
   duty?: DutyInfo
+  /** Read-only per-agent tool narrowing (#61). */
+  permissions?: AgentPermissions
+  /** Artifacts the agent produced (#60). */
+  artifacts?: AgentArtifact[]
 }
 
 /** What a tool can touch (Tools manager, issue #30). */
@@ -156,6 +186,51 @@ export type ArticleBlock =
   | { kind: 'paragraph'; text: string }
   | { kind: 'list'; items: string[] }
 
+export type WeatherWidgetPayload = {
+  kind: 'weather'
+  location: string
+  temperature: string
+  feels_like?: string
+  condition: string
+  humidity: string
+  wind?: string
+  units?: string
+  source?: string
+}
+
+export type BriefingWidgetPayload = {
+  kind: 'briefing'
+  generated_at: string
+  location: string
+  weather: {
+    available: boolean
+    location?: string
+    temperature?: string
+    feels_like?: string
+    condition?: string
+    humidity?: string
+    wind?: string
+    units?: string
+    source?: string
+    error?: string
+    note?: string
+  }
+  calendar: {
+    available: boolean
+    events: Array<{ title: string; detail?: string }>
+    note?: string
+  }
+  mail: {
+    available: boolean
+    unread_count: number
+    messages: Array<{ subject: string; sender?: string }>
+    note?: string
+  }
+  summary: string
+  spoken_narrative: string
+  sources: string[]
+}
+
 export type WidgetPayload =
   | { kind: 'image'; src: string; alt: string; source?: string }
   | { kind: 'video'; src: string; embedUrl?: string; title?: string; poster?: string; source?: string }
@@ -167,6 +242,8 @@ export type WidgetPayload =
       query: string
       results: Array<{ title: string; url: string; snippet: string; source: string }>
     }
+  | WeatherWidgetPayload
+  | BriefingWidgetPayload
 
 /** Legacy loose form kept until the engine emits typed payloads only. */
 export type Widget = Record<string, unknown>

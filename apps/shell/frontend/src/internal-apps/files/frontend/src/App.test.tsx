@@ -3,6 +3,7 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { DesktopProvider, useDesktop, defaultDesktop } from '@/wm/desktopStore'
 import { resetInboxForTests } from '@/apps/mediaInbox'
+import { requestOpenInFiles } from '@/apps/filesLink'
 import type { FileSource } from './source'
 import { fixtureSource } from './source'
 import { Files } from './App'
@@ -213,5 +214,17 @@ describe('files', () => {
       title: 'spec.pdf',
       docType: 'pdf',
     })
+  })
+
+  it('navigates to an artifact path requested by the roster (#60)', async () => {
+    const { container } = renderFiles('2x1')
+    await screen.findByRole('button', { name: /readme\.md/ })
+
+    requestOpenInFiles('fixture://artifacts/research-report.md')
+
+    expect(await screen.findByRole('button', { name: /research-report\.md/ })).toBeVisible()
+    expect(within(path(container)).getByRole('button', { name: '⬡ (Nexus Artifacts)' }))
+      .toHaveAttribute('aria-current', 'location')
+    expect(screen.getByRole('region', { name: 'preview research-report.md' })).toBeInTheDocument()
   })
 })

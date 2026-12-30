@@ -220,3 +220,161 @@ def test_user_override_blocks_read_only_execution_without_approval(env):
                                       env.adapter_context, approved_session_id=SESSION))
     assert receipt.status == ReceiptStatus.failed
     assert receipt.error is not None and receipt.error.code == ErrorCode.POLICY_DENIED
+
+
+def test_per_agent_policy_denies_tool_and_records_layer(env):
+    """Issue #61: a narrowed agent role is blocked inside the gateway, with a
+    policy denial event that names the denying layer/rule."""
+    env.repos.agent_tool_policies.set("recipe", denied_tools=["system_diagnostics"])
+    pk = sysdiagnostics_packet()  # assigned_to=recipe
+    env.repos.tasks.create(pk)
+    seeded_envelope(env, "diagnostics")
+    prop = sysdiagnostics_proposal(pk)
+    env.repos.proposals.create(prop, REQUEST)
+    receipt = run(env.gateway.execute(_execution(env, prop, "key:g:agentdeny"),
+                                      env.adapter_context, approved_session_id=SESSION))
+    assert receipt.status == ReceiptStatus.failed
+    assert receipt.error is not None and receipt.error.code == ErrorCode.POLICY_DENIED
+    assert "blocked by agent policy: system_diagnostics" in receipt.error.message
+    assert "agent_policy:tool:system_diagnostics" in receipt.error.message
+
+    events = env.repos.audit.list_for_request(REQUEST)
+    denied = [e for e in events if e["event_type"] == "policy_denied"]
+    assert denied, "gateway must emit a policy_denied audit event"
+    detail = __import__("json").loads(denied[-1]["detail"])
+    assert detail["denied_by"] == "agent_policy"
+    assert detail["rule_id"] == "agent_policy:tool:system_diagnostics"
+    assert detail["agent_role"] == "recipe"
+    assert detail["tool_id"] == "system_diagnostics"
+
+
+def test_per_agent_policy_denies_capability_group(env):
+    """Issue #61: narrowing can target a capability group (e.g. network.web)."""
+    env.repos.agent_tool_policies.set("recipe", denied_capability_groups=["desktop.system"])
+    pk = sysdiagnostics_packet()
+    env.repos.tasks.create(pk)
+    seeded_envelope(env, "diagnostics")
+    prop = sysdiagnostics_proposal(pk)
+    env.repos.proposals.create(prop, REQUEST)
+    receipt = run(env.gateway.execute(_execution(env, prop, "key:g:groupdeny"),
+                                      env.adapter_context, approved_session_id=SESSION))
+    assert receipt.status == ReceiptStatus.failed
+    assert receipt.error is not None and receipt.error.code == ErrorCode.POLICY_DENIED
+    assert "blocked by agent policy: system" in receipt.error.message
+    assert "agent_policy:group:desktop.system" in receipt.error.message
+
+    detail = __import__("json").loads(
+        [e for e in env.repos.audit.list_for_request(REQUEST)
+         if e["event_type"] == "policy_denied"][-1]["detail"])
+    assert detail["denied_by"] == "agent_policy"
+    assert detail["rule_id"] == "agent_policy:group:desktop.system"
+
+
+def test_per_agent_policy_is_read_at_call_time(env):
+    """Issue #61: policy is read per call, so tightening applies to next call."""
+    pk = sysdiagnostics_packet()
+    env.repos.tasks.create(pk)
+    seeded_envelope(env, "diagnostics")
+    prop = sysdiagnostics_proposal(pk)
+    env.repos.proposals.create(prop, REQUEST)
+    # First call allowed.
+    ok = run(env.gateway.execute(_execution(env, prop, "key:g:time1"),
+                                 env.adapter_context, approved_session_id=SESSION))
+    assert ok.status == ReceiptStatus.succeeded
+    # Tighten after the fact; a new execution (different idempotency key) is denied.
+    env.repos.agent_tool_policies.set("recipe", denied_tools=["system_diagnostics"])
+    denied = run(env.gateway.execute(_execution(env, prop, "key:g:time2"),
+                                     env.adapter_context, approved_session_id=SESSION))
+    assert denied.status == ReceiptStatus.failed
+    assert denied.error is not None and denied.error.code == ErrorCode.POLICY_DENIED
+
+
+def test_delegation_uses_overlap_of_parent_and_target_policy(env):
+    """Issue #61 comment: a narrowed agent cannot delegate a gated tool call
+    to a broader agent and escape its own restriction."""
+    env.repos.agent_tool_policies.set("discovery", denied_capability_groups=["desktop.system"])
+    env.repos.tasks.create(
+        TaskPacket(
+            task_id="task:parent", request_id=REQUEST, assigned_to=AgentRole.discovery,
+            objective="delegate diagnostics", allowed_capabilities=["system_diagnostics"],
+            idempotency_key="key:parent",
+        )
+    )
+    child = sysdiagnostics_packet().model_copy(update={
+        "task_id": "task:child", "parent_task_id": "task:parent",
+        "assigned_to": AgentRole.recipe,
+    })
+    env.repos.tasks.create(child)
+    seeded_envelope(env, "delegated diagnostics")
+    prop = sysdiagnostics_proposal(child)
+    env.repos.proposals.create(prop, REQUEST)
+    receipt = run(env.gateway.execute(_execution(env, prop, "key:g:delegated"),
+                                      env.adapter_context, approved_session_id=SESSION))
+    assert receipt.status == ReceiptStatus.failed
+    assert receipt.error is not None and receipt.error.code == ErrorCode.POLICY_DENIED
+    assert "blocked by agent policy: system" in receipt.error.message
+    assert "delegated from 'discovery'" in receipt.error.message
+
+    detail = __import__("json").loads(
+        [e for e in env.repos.audit.list_for_request(REQUEST)
+         if e["event_type"] == "policy_denied"][-1]["detail"])
+    assert detail["denied_by"] == "agent_policy"
+    assert detail["rule_id"] == "agent_policy:group:desktop.system"
+    assert detail["denying_role"] == "discovery"
+    assert detail["agent_role"] == "recipe"
+
+
+def test_argument_rules_are_evaluated_with_actual_call_arguments(env):
+    """Issue #61 comment: evaluate on every call with the actual arguments."""
+    env.repos.agent_tool_policies.set("recipe", denied_arguments=[{
+        "tool_id": "document_create", "field": "title", "prefix": "secret-",
+    }])
+    pk = TaskPacket(
+        task_id="task:arg", request_id=REQUEST, assigned_to=AgentRole.recipe,
+        objective="write a report", allowed_capabilities=["document_create"],
+        idempotency_key="key:arg",
+    )
+    env.repos.tasks.create(pk)
+    seeded_envelope(env, "write report")
+
+    def doc_proposal(title: str):
+        args = {"title": title, "content": "body"}
+        return ToolProposal(
+            proposal_id="proposal:arg:" + title, task_id=pk.task_id,
+            tool_id="document_create", tool_version="1", args=args,
+            target_refs=["artifact:report"], reason="write report",
+            risk="reversible_write", side_effect=True,
+            proposal_fingerprint=__import__(
+                "agent.execution.policy", fromlist=["proposal_fingerprint"]
+            ).proposal_fingerprint("document_create", "1", args, ["artifact:report"], pk),
+        )
+
+    safe = doc_proposal("public-report")
+    env.repos.proposals.create(safe, REQUEST)
+    approval = ApprovalRequest(
+        approval_id="approval:safe", proposal_id=safe.proposal_id,
+        proposal_fingerprint=safe.proposal_fingerprint, summary="safe report",
+        status=ApprovalStatus.approved, created_at=utc_now_iso(),
+        expires_at="2099-01-01T00:00:00Z",
+    )
+    env.repos.approvals.create(approval, SESSION)
+    ok = run(env.gateway.execute(
+        _execution(env, safe, "key:arg:safe", approval_id="approval:safe"),
+        env.adapter_context, approved_session_id=SESSION))
+    assert ok.status == ReceiptStatus.succeeded
+
+    blocked = doc_proposal("secret-plan")
+    env.repos.proposals.create(blocked, REQUEST)
+    approval2 = ApprovalRequest(
+        approval_id="approval:blocked", proposal_id=blocked.proposal_id,
+        proposal_fingerprint=blocked.proposal_fingerprint, summary="secret report",
+        status=ApprovalStatus.approved, created_at=utc_now_iso(),
+        expires_at="2099-01-01T00:00:00Z",
+    )
+    env.repos.approvals.create(approval2, SESSION)
+    denied = run(env.gateway.execute(
+        _execution(env, blocked, "key:arg:blocked", approval_id="approval:blocked"),
+        env.adapter_context, approved_session_id=SESSION))
+    assert denied.status == ReceiptStatus.failed
+    assert denied.error is not None and denied.error.code == ErrorCode.POLICY_DENIED
+    assert "agent_policy:arg:document_create:title" in denied.error.message

@@ -29,11 +29,40 @@ class RecipeMatch:
 
 _OPEN = re.compile(r"\bopen\s+(?P<app>[a-zA-Z0-9_\-]+)\b", re.IGNORECASE)
 _DIAGNOSTIC = re.compile(r"\b(system diagnostics|system status|run diagnostics|diagnostic check)\b", re.IGNORECASE)
+_BRIEFING = re.compile(
+    r"\b(daily\s+briefing|morning\s+brief(?:ing)?|brief\s+me|today'?s\s+briefing)\b",
+    re.IGNORECASE,
+)
+_WEATHER = re.compile(
+    r"(?:what(?:'s|\s+is)\s+the\s+weather|check\s+(?:the\s+)?weather|weather\s+(?:report|forecast)?)"
+    r"(?:\s+(?:in|for|at)\s+(?P<location>[a-zA-Z0-9\s,.\-]+?))?[.?!]*$",
+    re.IGNORECASE,
+)
 
 
 def match_recipe(user_input: str, settings: Any) -> Optional[RecipeMatch]:
     """Resolve a direct recipe from raw user input, or return None / a
     clarify question when the target is ambiguous."""
+    if _BRIEFING.search(user_input):
+        return RecipeMatch(
+            recipe_id="daily_briefing",
+            tool_id="daily_briefing",
+            objective="Generate daily briefing with weather, calendar, and mail summary",
+            args={"location": "auto", "units": "m"},
+            target_refs=["engine:local"],
+        )
+
+    weather = _WEATHER.search(user_input.strip())
+    if weather:
+        loc = (weather.group("location") or "").strip() or "auto"
+        return RecipeMatch(
+            recipe_id="weather_report",
+            tool_id="weather_report",
+            objective=f"Fetch weather report for {loc}",
+            args={"location": loc, "units": "m"},
+            target_refs=["engine:local"],
+        )
+
     diagnostics = _DIAGNOSTIC.search(user_input)
     if diagnostics:
         return RecipeMatch(

@@ -76,8 +76,69 @@ class SearchWidget(_Widget):
     notice: str = ""
 
 
+class WeatherWidget(_Widget):
+    kind: Literal["weather"]
+    location: str
+    temperature: str
+    condition: str
+    humidity: str
+    feels_like: str = ""
+    wind: str = ""
+    units: str = ""
+    source: str = ""
+
+
+class BriefingWeather(_Widget):
+    available: bool
+    location: str = ""
+    temperature: str = ""
+    feels_like: str = ""
+    condition: str = ""
+    humidity: str = ""
+    wind: str = ""
+    units: str = ""
+    source: str = ""
+    error: str = ""
+    note: str = ""
+
+
+class BriefingEvent(_Widget):
+    title: str
+    detail: str = ""
+
+
+class BriefingCalendar(_Widget):
+    available: bool
+    events: list[BriefingEvent]
+    note: str = ""
+
+
+class BriefingMessage(_Widget):
+    subject: str
+    sender: str = ""
+
+
+class BriefingMail(_Widget):
+    available: bool
+    unread_count: int
+    messages: list[BriefingMessage]
+    note: str = ""
+
+
+class BriefingWidget(_Widget):
+    kind: Literal["briefing"]
+    generated_at: str
+    location: str
+    weather: BriefingWeather
+    calendar: BriefingCalendar
+    mail: BriefingMail
+    summary: str
+    spoken_narrative: str
+    sources: list[str]
+
+
 WidgetPayload = Annotated[
-    Union[ImageWidget, VideoWidget, ArticleWidget, SearchWidget],
+    Union[ImageWidget, VideoWidget, ArticleWidget, SearchWidget, WeatherWidget, BriefingWidget],
     Field(discriminator="kind"),
 ]
 WIDGET_ADAPTER: TypeAdapter[WidgetPayload] = TypeAdapter(WidgetPayload)

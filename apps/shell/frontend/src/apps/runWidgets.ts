@@ -1,6 +1,7 @@
 import { searchPageFromResponse } from '@/internal-apps/search-results/agentResponse'
 import type { RunResponse, WidgetPayload } from '@/types/agentEvents'
 import type { DesktopStore } from '@/wm/desktopStore'
+import { asBriefing, asWeather, presentBriefing } from './briefingInbox'
 import { asArticle, asImage, asVideo, presentInWidget } from './mediaInbox'
 
 // Where the engine's `run.response.widgets` land on the desk. The engine's side
@@ -26,12 +27,13 @@ function asSearch(v: unknown): SearchWidget | null {
 
 /** The typed widget, or null for anything that breaks the contract. */
 export function asWidget(v: unknown): WidgetPayload | null {
-  return asVideo(v) ?? asArticle(v) ?? asImage(v) ?? asSearch(v)
+  return asVideo(v) ?? asArticle(v) ?? asImage(v) ?? asSearch(v) ?? asWeather(v) ?? asBriefing(v)
 }
 
 /**
  * Shows a run's widgets: the first video, article or image in its own widget,
- * and the first search page in the Browser. Widgets that break the contract are
+ * the first search page in the Browser, and the first weather report or daily
+ * briefing in the Briefing widget. Widgets that break the contract are
  * skipped, so one bad payload can't stop the rest of the reply. Answers with the
  * desk's replies.
  */
@@ -39,7 +41,7 @@ export function showRunWidgets(response: RunResponse, desktop: DesktopStore): st
   const widgets = response.widgets.map(asWidget).filter((w) => w !== null)
   const replies: string[] = []
 
-  const media = widgets.find((w) => w.kind !== 'search')
+  const media = widgets.find((w) => w.kind === 'video' || w.kind === 'article' || w.kind === 'image')
   if (media) replies.push(presentInWidget(media, desktop, 'browser'))
 
   const search = widgets.find((w) => w.kind === 'search')
@@ -47,5 +49,8 @@ export function showRunWidgets(response: RunResponse, desktop: DesktopStore): st
     const page = searchPageFromResponse({ speech: response.speech, widgets: [search] })
     replies.push(desktop.startBrowserSearch(page.query, page))
   }
+
+  const briefing = widgets.find((w) => w.kind === 'weather' || w.kind === 'briefing')
+  if (briefing) replies.push(presentBriefing(briefing, desktop))
   return replies
 }

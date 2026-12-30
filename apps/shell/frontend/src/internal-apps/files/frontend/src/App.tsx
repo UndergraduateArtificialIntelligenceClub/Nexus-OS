@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { AppMode, AppProps } from '@/apps/types'
 import { sizeDims } from '@/wm/layout'
 import { EmptyState, MediaStates } from '@/ui'
@@ -7,6 +7,7 @@ import { defaultFileSource, type FileEntry, type FileRoot, type FileSource } fro
 import { FileViewer } from './viewers'
 import { putMedia, showInWidget, type AnyMediaPayload } from '@/apps/mediaInbox'
 import { getSharedSpaces, subscribeSharedSpaces } from '@/shell/sharedSpaces'
+import { settleOpenInFiles, subscribeOpenInFiles } from '@/apps/filesLink'
 import { DesktopContext } from '@/wm/desktopStore'
 import type { ArticleBlock } from '@/types/agentEvents'
 import './files.css'
@@ -95,6 +96,9 @@ export function Files({ size, mode, source }: FilesProps) {
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [homeAttempt, setHomeAttempt] = useState(0)
+  // Set while a roster artifact link (#60) is driving root/stack so the
+  // "start at home" effect does not reset the breadcrumb beneath it.
+  const linkTarget = useRef<string | null>(null)
 
   const root = roots.find((r) => r.id === rootId) ?? roots[0]
   const current = stack[stack.length - 1]
@@ -104,7 +108,7 @@ export function Files({ size, mode, source }: FilesProps) {
   // Start at the root's home. A failed lookup leaves the stack empty and
   // shows the error. Switching roots re-runs this from scratch.
   useEffect(() => {
-    if (!root) return
+    if (!root || linkTarget.current !== null) return
     let alive = true
     setPhase('loading')
     setError('')
@@ -122,6 +126,12 @@ export function Files({ size, mode, source }: FilesProps) {
       alive = false
     }
   }, [root, homeAttempt])
+
+  // Once the link's root/stack has committed (and the home effect above has
+  // deferred to it), release the guard so normal navigation works again.
+  useEffect(() => {
+    linkTarget.current = null
+  }, [root, stack])
 
   // Read the current folder whenever it changes (or a retry is asked for).
   useEffect(() => {
@@ -145,6 +155,67 @@ export function Files({ size, mode, source }: FilesProps) {
       alive = false
     }
   }, [source, current, attempt])
+
+  // A roster artifact link (#60): find the root that owns this path, walk to its
+  // folder and select the file so the deliverable is one click away.
+  useEffect(() => {
+    let alive = true
+    const unsubscribe = subscribeOpenInFiles((path) => {
+      void (async () => {
+        // The deepest root that holds the path wins. Home usually contains the
+        // artifact folder too, but that folder is hidden, and only its own
+        // root's home() grants the desktop app access to read it.
+        const owners: { candidate: FileRoot; home: string; base: string }[] = []
+        for (const candidate of roots) {
+          try {
+            const home = await candidate.home()
+            const base = home.replace(/[\\/]+$/, '')
+            if (path === base || path.startsWith(base + '/') || path.startsWith(base + '\\')) {
+              owners.push({ candidate, home, base })
+            }
+          } catch {
+            // This root is unavailable; another may still hold the file.
+          }
+        }
+        owners.sort((a, b) => b.base.length - a.base.length)
+        for (const { candidate, home, base } of owners.slice(0, 1)) {
+          const sep = path.includes('\\') ? '\\' : '/'
+          const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+          const name = cut >= 0 ? path.slice(cut + 1) : path
+          const parent = cut >= 0 ? path.slice(0, cut) : home
+          const crumbStack = [home]
+          if (parent && (parent === base || parent.startsWith(base + sep))) {
+            const rel = parent.slice(base.length).split(/[\\/]/).filter(Boolean)
+            for (const part of rel) crumbStack.push(crumbStack[crumbStack.length - 1] + sep + part)
+          }
+          if (!alive) return
+          linkTarget.current = path
+          setRootId(candidate.id)
+          setStack(crumbStack)
+          try {
+            const list = await source.readDir(parent || home)
+            if (!alive) return
+            setEntries(sortEntries(list))
+            setSelected(list.find((entry) => entry.path === path || entry.name === name) ?? null)
+            setError('')
+            setPhase('ready')
+          } catch {
+            if (!alive) return
+            setSelected(null)
+            setError(messageOf(new Error(`no file at ${path}.`)))
+            setPhase('error')
+          }
+          settleOpenInFiles(path)
+          return
+        }
+        if (alive) settleOpenInFiles(path)
+      })()
+    })
+    return () => {
+      alive = false
+      unsubscribe()
+    }
+  }, [roots, source])
 
   const switchRoot = (id: string) => {
     if (id === rootId) return

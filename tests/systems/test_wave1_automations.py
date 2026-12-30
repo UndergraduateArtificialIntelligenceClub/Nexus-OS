@@ -81,7 +81,8 @@ def test_registry_schema_integrity():
 # ---------------------------------------------------------------------------
 
 # 1. Weather Report (RiskClass.read_only)
-def test_weather_report_happy_path(mock_ctx: AdapterContext):
+def test_weather_report_happy_path(mock_ctx: AdapterContext, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("NEXUS_WEATHER_MODE", "fixtures")
     adapter = ADAPTERS["python.weather_report"]
     res = run(adapter({"location": "Vancouver", "units": "m"}, mock_ctx))
     assert res["location"] == "Vancouver"

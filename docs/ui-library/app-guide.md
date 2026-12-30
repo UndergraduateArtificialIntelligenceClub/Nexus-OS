@@ -290,7 +290,7 @@ the media kit (plan §3.G):
 - `WidgetPayload` video entries carry `embedUrl?` and `title?` alongside `src`,
   `poster` and `source`.
 - The engine delivers typed payloads (`run.response.widgets`, plan §6.3):
-  `image | video | article | search`. Search results can be inferred into a video,
+  `image | video | article | search | weather | briefing`. Search results can be inferred into a video,
   image, or article widget (`infer_media_widget`), and the shell routes any media
   payload into the right widget via `presentInWidget` (making room by minimizing idle
   widgets, then restoring the preserved app's fullscreen). Your widget maps a payload
