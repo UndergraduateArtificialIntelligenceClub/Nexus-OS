@@ -7,7 +7,7 @@ from agent.graphs.recipes import match_recipe
 from agent.nlu.router import LocalIntentRouter
 from agent.providers.base import build_model_client
 from agent.providers.catalog import extract_json_object, get_provider_spec
-from api.runs import _infer_media_widget, _resolve_video_embed
+from api.widgets import infer_media_widget, resolve_video_embed
 from config.engine_settings import EngineSettings
 
 
@@ -48,30 +48,30 @@ def test_recipes_and_supervisor_use_local_nlu(monkeypatch, tmp_path):
 
 def test_video_embed_resolution_and_smart_media_widget_inference():
     assert (
-        _resolve_video_embed("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+        resolve_video_embed("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
         == "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0"
     )
     assert (
-        _resolve_video_embed("https://youtu.be/abcDEF12345")
+        resolve_video_embed("https://youtu.be/abcDEF12345")
         == "https://www.youtube-nocookie.com/embed/abcDEF12345?rel=0"
     )
-    assert _resolve_video_embed("https://vimeo.com/123456") == "https://player.vimeo.com/video/123456"
+    assert resolve_video_embed("https://vimeo.com/123456") == "https://player.vimeo.com/video/123456"
 
-    yt_widget = _infer_media_widget(
+    yt_widget = infer_media_widget(
         "rust async video",
         [{"title": "Rust Async", "url": "https://www.youtube.com/watch?v=abcDEF123", "source_name": "youtube.com", "snippet": ""}],
     )
     assert yt_widget is not None
-    assert yt_widget["kind"] == "video"
-    assert yt_widget["embedUrl"] == "https://www.youtube-nocookie.com/embed/abcDEF123?rel=0"
+    assert yt_widget.kind == "video"
+    assert yt_widget.embedUrl == "https://www.youtube-nocookie.com/embed/abcDEF123?rel=0"
 
-    report_widget = _infer_media_widget(
+    report_widget = infer_media_widget(
         "compare sqlite vs postgres report",
         [{"title": "SQLite vs Postgres", "url": "https://example.com/db", "source_name": "example.com", "snippet": "Comparison summary"}],
     )
     assert report_widget is not None
-    assert report_widget["kind"] == "article"
-    assert report_widget["title"].startswith("Report:")
+    assert report_widget.kind == "article"
+    assert report_widget.title.startswith("Report:")
 
 
 def test_provider_catalog_and_json_extraction(tmp_path):

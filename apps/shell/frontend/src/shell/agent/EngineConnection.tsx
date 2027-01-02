@@ -1,7 +1,4 @@
-import { presentBriefing, type BriefingInboxPayload } from '@/apps/briefingInbox'
-import { presentInWidget } from '@/apps/mediaInbox'
-import { searchPageFromResponse } from '@/internal-apps/search-results/agentResponse'
-import type { WidgetPayload } from '@/types/agentEvents'
+import { showRunWidgets } from '@/apps/runWidgets'
 import { useEffect, type RefObject } from 'react'
 import { useDesktop } from '@/wm/desktopStore'
 import { useAgent } from './agentStore'
@@ -22,28 +19,10 @@ export function EngineConnection({ handle }: { handle: RefObject<EngineClient | 
           case 'agent.state':
             agent.engineState(event.data.state)
             break
-          case 'run.response': {
-            const media = event.data.widgets.find(
-              (widget): widget is Extract<WidgetPayload, { kind: 'video' | 'image' | 'article' }> =>
-                widget.kind === 'video' || widget.kind === 'image' || widget.kind === 'article',
-            )
-            if (media) {
-              presentInWidget(media, desktop, 'browser')
-            }
-            if (event.data.widgets.some(widget => widget.kind === 'search')) {
-              const page = searchPageFromResponse(event.data)
-              desktop.startBrowserSearch(page.query, page)
-            }
-            const briefing = event.data.widgets.find(
-              (widget): widget is BriefingInboxPayload =>
-                widget.kind === 'weather' || widget.kind === 'briefing',
-            )
-            if (briefing) {
-              presentBriefing(briefing, desktop)
-            }
+          case 'run.response':
+            showRunWidgets(event.data, desktop)
             agent.say(event.data.speech)
             break
-          }
           case 'run.error':
             agent.say({ text: event.data.error.message, error: true })
             break

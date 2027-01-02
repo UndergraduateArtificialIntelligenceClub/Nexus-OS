@@ -178,8 +178,8 @@ export interface Interrupt {
 /**
  * Typed widget payloads (plan §6.3): what the engine's tools produce and the shell
  * renders through the media/content kit as info widgets. Mirrors
- * `apps/engine/backend/schemas/contracts.py` — change both together. The engine
- * emits `[]` until its tools produce payloads.
+ * `apps/engine/backend/schemas/widgets.py` — change both together. Both sides are
+ * tested against `modules/ipc/fixtures/widgets.json`.
  */
 export type ArticleBlock =
   | { kind: 'heading'; level: 1 | 2 | 3; text: string }
@@ -210,7 +210,10 @@ export type BriefingWidgetPayload = {
     condition?: string
     humidity?: string
     wind?: string
+    units?: string
+    source?: string
     error?: string
+    note?: string
   }
   calendar: {
     available: boolean

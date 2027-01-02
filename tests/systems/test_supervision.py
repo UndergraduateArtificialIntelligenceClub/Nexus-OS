@@ -151,6 +151,17 @@ def test_research_report_planned_dispatches_and_stores_on_approval(engine):
     assert any(p["tool_id"] == "document_create" and p["status"] == "executed"
                for p in engine.repos.proposals.list_for_request(result.request_id))
 
+    # the stored report reaches the shell as an article widget (#42)
+    from api.hub import SessionHub
+    from api.runs import RunManager, RunRecord
+    record = RunRecord(result.request_id, SESSION, "text",
+                       request_ids=[result.request_id, child.request_id])
+    RunManager(engine, SessionHub())._complete(record, child)
+    article = next(w for w in record.response["widgets"] if w["kind"] == "article")
+    text = "\n".join(block["text"] for block in article["blocks"])
+    assert "Python owns backend authority" in text
+    assert article["evidenceRefs"] == child.evidence_refs
+
 
 # ---------------------------------------------------------------------------
 # Done criterion 2: parallel workers merge through reducers

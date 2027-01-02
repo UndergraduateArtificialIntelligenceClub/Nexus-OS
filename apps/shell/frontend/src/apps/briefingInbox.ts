@@ -19,6 +19,56 @@ function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null
 }
 
+const isString = (v: unknown): v is string => typeof v === 'string'
+const optionalStrings = (v: Record<string, unknown>, keys: string[]) =>
+  keys.every((key) => v[key] === undefined || isString(v[key]))
+
+export function asWeather(v: unknown): WeatherWidgetPayload | null {
+  if (!isObject(v) || v.kind !== 'weather') return null
+  if (!isString(v.location) || !isString(v.temperature) || !isString(v.condition) || !isString(v.humidity)) return null
+  return optionalStrings(v, ['feels_like', 'wind', 'units', 'source']) ? (v as WeatherWidgetPayload) : null
+}
+
+function isWeatherSection(v: unknown): boolean {
+  return (
+    isObject(v) &&
+    typeof v.available === 'boolean' &&
+    optionalStrings(v, [
+      'location', 'temperature', 'feels_like', 'condition', 'humidity', 'wind', 'units', 'source', 'error', 'note',
+    ])
+  )
+}
+
+function isCalendarSection(v: unknown): boolean {
+  return (
+    isObject(v) &&
+    typeof v.available === 'boolean' &&
+    Array.isArray(v.events) &&
+    v.events.every((e) => isObject(e) && isString(e.title) && optionalStrings(e, ['detail'])) &&
+    optionalStrings(v, ['note'])
+  )
+}
+
+function isMailSection(v: unknown): boolean {
+  return (
+    isObject(v) &&
+    typeof v.available === 'boolean' &&
+    typeof v.unread_count === 'number' &&
+    Array.isArray(v.messages) &&
+    v.messages.every((m) => isObject(m) && isString(m.subject) && optionalStrings(m, ['sender'])) &&
+    optionalStrings(v, ['note'])
+  )
+}
+
+export function asBriefing(v: unknown): BriefingWidgetPayload | null {
+  if (!isObject(v) || v.kind !== 'briefing') return null
+  if (!isString(v.generated_at) || !isString(v.location)) return null
+  if (!isWeatherSection(v.weather) || !isCalendarSection(v.calendar) || !isMailSection(v.mail)) return null
+  if (!isString(v.summary) || !isString(v.spoken_narrative)) return null
+  if (!Array.isArray(v.sources) || !v.sources.every(isString)) return null
+  return v as BriefingWidgetPayload
+}
+
 export function loadBriefingInbox(): BriefingInboxState {
   try {
     const raw = localStorage.getItem(BRIEFING_INBOX_KEY)

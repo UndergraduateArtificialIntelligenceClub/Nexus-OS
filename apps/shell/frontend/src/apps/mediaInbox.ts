@@ -58,7 +58,7 @@ function isBlock(b: unknown): boolean {
   return false
 }
 
-function asVideo(v: unknown): VideoPayload | null {
+export function asVideo(v: unknown): VideoPayload | null {
   if (!isObject(v) || v.kind !== 'video' || !isString(v.src)) return null
   if (
     (v.poster !== undefined && !isString(v.poster)) ||
@@ -71,16 +71,16 @@ function asVideo(v: unknown): VideoPayload | null {
   return v as VideoPayload
 }
 
-function asArticle(v: unknown): ArticlePayload | null {
+export function asArticle(v: unknown): ArticlePayload | null {
   if (!isObject(v) || v.kind !== 'article' || !isString(v.title)) return null
   if (!Array.isArray(v.blocks) || !v.blocks.every(isBlock)) return null
   if (!Array.isArray(v.evidenceRefs) || !v.evidenceRefs.every(isString)) return null
   return v as ArticlePayload
 }
 
-function asImage(v: unknown): ImagePayload | null {
-  if (!isObject(v) || v.kind !== 'image' || !isString(v.src)) return null
-  if ((v.alt !== undefined && !isString(v.alt)) || (v.source !== undefined && !isString(v.source))) return null
+export function asImage(v: unknown): ImagePayload | null {
+  if (!isObject(v) || v.kind !== 'image' || !isString(v.src) || !isString(v.alt)) return null
+  if (v.source !== undefined && !isString(v.source)) return null
   return v as ImagePayload
 }
 
